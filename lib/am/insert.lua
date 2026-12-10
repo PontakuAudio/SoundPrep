@@ -145,7 +145,7 @@ function M.source(r,project,item,plan,snapshot)
   while r.GetMediaSourceParent(source)do source=r.GetMediaSourceParent(source)end
   local path=r.GetMediaSourceFileName(source,'')
   local _,original=r.GetSetMediaItemTakeInfo_String(take,'P_EXT:ORIGINAL_FILENAME','',false)
-  assert(U.path_equal(path,plan.original) or U.path_equal(original,plan.original),'Drop source does not match the Macro snapshot')
+  assert(U.path_equal(path,plan.original) or U.path_equal(original,plan.original) or U.same_file(path,plan.original),'Drop source does not match the Macro snapshot')
   snapshot=snapshot or J.decode(assert(U.read(plan.snapshot),'Macro snapshot is missing'))
   local mix=Channels.validate(snapshot)
   local transform=snapshot.macro.source_transform

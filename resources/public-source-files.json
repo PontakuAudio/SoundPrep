@@ -50,6 +50,7 @@
     "lib/am/channel_panel.lua",
     "lib/am/channel_selection.lua",
     "lib/am/chunk.lua",
+    "lib/am/deps.lua",
     "lib/am/drop.lua",
     "lib/am/drop_analysis.lua",
     "lib/am/drop_transaction.lua",
@@ -146,6 +147,7 @@
     "tests/cache_directory.lua",
     "tests/benchmark_bank_lifecycle.lua",
     "tests/benchmark_bar_state.lua",
+    "tests/deps.lua",
     "tests/downmix.lua",
     "tests/drop_pending.lua",
     "tests/drop_playback.lua",
@@ -280,6 +282,6 @@
     "docs/license.md",
     "lib/am/setup.lua",
     "tests/setup.lua",
-    "docs/releases/0.11.20.md"
+    "docs/releases/0.11.21.md"
   ]
 }

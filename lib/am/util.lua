@@ -15,6 +15,27 @@ function M.path_equal(a,b,windows)
   if reaper and reaper.APIExists and reaper.APIExists('AM_PathEqual')then return reaper.AM_PathEqual(a,b)end
   return a:gsub('\\','/'):lower()==b:gsub('\\','/'):lower()
 end
+function M.same_file(a,b)
+  if type(a)~='string' or type(b)~='string' or a:find('%z') or b:find('%z')then return false end
+  local left,right
+  local ok,same=pcall(function()
+    left=io.open(a,'rb');if not left then return false end
+    right=io.open(b,'rb');if not right then return false end
+    local size=left:seek('end')
+    if not size or size~=right:seek('end') or not left:seek('set') or not right:seek('set')then return false end
+    while true do
+      local x,xe=left:read(65536);local y,ye=right:read(65536)
+      if xe or ye or x~=y then return false end
+      if not x then return true end
+    end
+  end)
+  local function close(f)
+    local closed,result=pcall(io.close,f);return closed and result
+  end
+  if left and not close(left)then same=false end
+  if right and not close(right)then same=false end
+  return ok and same
+end
 function M.read(path)
   local f,e=io.open(path,'rb');if not f then return nil,e end
   local text=f:read('*a');f:close();return text

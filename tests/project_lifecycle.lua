@@ -99,7 +99,8 @@ for _,modal in ipairs{false,true}do
     close=function(self)self.closed=true;self.cleaned=true end}
   App.new=function()return fake end
   _G.reaper={GetOS=function()return 'Linux'end,GetExtState=function()return ''end,atexit=function()end,
-    APIExists=function(name)return name=='AM_DropContext'end,AM_DropContext=function()return modal and 'drag' or ''end,
+    GetAppVersion=function()return '7.86'end,
+    APIExists=function(name)return name=='AM_DropContext' or name=='CF_CreatePreview' or name=='CF_PCM_Source_SetSectionInfo' or name=='JS_Window_Find' or name=='JS_File_Stat' or name=='MediaExplorerGetLastPlayedFileInfo'end,AM_DropContext=function()return modal and 'drag' or ''end,
     defer=function(fn)callback=fn end,ShowMessageBox=function(text)error('Unexpected error dialog: '..text)end}
   fake.r=_G.reaper
   local Bar=require('am.bar');local new=Bar.new

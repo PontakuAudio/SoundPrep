@@ -42,26 +42,28 @@ struct EditorPanel {
     if(old)DeleteObject(old);
   }
   void create(HWND anchor){
-    WNDCLASSW wc{};wc.lpfnWndProc=proc;wc.hInstance=amwin::module();wc.lpszClassName=L"SoundPrepPresetEditor";wc.hbrBackground=GetSysColorBrush(COLOR_BTNFACE);wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);RegisterClassW(&wc);
+    const bool dark=effectiveDarkMode();
+    const auto cls=registerDialogClass(L"SoundPrepPresetEditor",proc);
     RECT a{};GetWindowRect(anchor,&a);RECT frame{0,0,amwin::scale(anchor,700),amwin::scale(anchor,738)};DWORD style=WS_POPUP|WS_CAPTION|WS_SYSMENU|WS_CLIPCHILDREN|WS_VSCROLL;
     AdjustWindowRectExForDpi(&frame,style,FALSE,WS_EX_TOOLWINDOW|WS_EX_CONTROLPARENT,GetDpiForWindow(anchor));
     MONITORINFO monitor{sizeof(monitor)};GetMonitorInfoW(MonitorFromWindow(anchor,MONITOR_DEFAULTTONEAREST),&monitor);
     int width=frame.right-frame.left+GetSystemMetrics(SM_CXVSCROLL),height=std::min(frame.bottom-frame.top,monitor.rcWork.bottom-monitor.rcWork.top);
     int x=std::max(monitor.rcWork.left,std::min(a.left,monitor.rcWork.right-width)),y=std::max(monitor.rcWork.top,std::min(a.bottom,monitor.rcWork.bottom-height));
-    window=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_CONTROLPARENT,wc.lpszClassName,L"SoundPrep — Presets",style,x,y,width,height,GetAncestor(anchor,GA_ROOT),nullptr,wc.hInstance,this);
+    window=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_CONTROLPARENT,cls,L"SoundPrep — Presets",style,x,y,width,height,GetAncestor(anchor,GA_ROOT),nullptr,amwin::module(),this);
     if(!window)throw std::runtime_error("Cannot create preset editor");
-    presetTips=CreateWindowExW(WS_EX_TOPMOST,TOOLTIPS_CLASSW,nullptr,WS_POPUP|TTS_ALWAYSTIP|TTS_NOPREFIX,CW_USEDEFAULT,CW_USEDEFAULT,CW_USEDEFAULT,CW_USEDEFAULT,window,nullptr,wc.hInstance,nullptr);
+    presetTips=CreateWindowExW(WS_EX_TOPMOST,TOOLTIPS_CLASSW,nullptr,WS_POPUP|TTS_ALWAYSTIP|TTS_NOPREFIX,CW_USEDEFAULT,CW_USEDEFAULT,CW_USEDEFAULT,CW_USEDEFAULT,window,nullptr,amwin::module(),nullptr);
     SendMessageW(presetTips,TTM_SETMAXTIPWIDTH,0,400);
     for(std::size_t i=0;i<presets.size();++i){
-      presets[i]=child(L"BUTTON","",WS_TABSTOP|BS_CHECKBOX|BS_PUSHLIKE,4400+static_cast<int>(i),-2,20,14,72,30);
+      presets[i]=child(L"BUTTON","",WS_TABSTOP|pushToggleStyle(BS_CHECKBOX),4400+static_cast<int>(i),-2,20,14,72,30);
+      preparePushToggle(presets[i]);
       TOOLINFOW tip{sizeof(tip)};tip.uFlags=TTF_IDISHWND|TTF_SUBCLASS;tip.hwnd=window;tip.uId=reinterpret_cast<UINT_PTR>(presets[i]);tip.lpszText=const_cast<wchar_t*>(L"");SendMessageW(presetTips,TTM_ADDTOOLW,0,reinterpret_cast<LPARAM>(&tip));
     }
     save=child(L"BUTTON","Save preset",WS_TABSTOP,4001,-1,20,14,110,30);revert=child(L"BUTTON","Revert saved",WS_TABSTOP,4002,-1,136,14,120,30);fx=child(L"BUTTON","Edit FX…",WS_TABSTOP,4003,-1,262,14,96,30);
     saved=child(L"STATIC","",SS_NOPREFIX,0,-1,20,52,660,22);source=child(L"STATIC","",SS_NOPREFIX|SS_PATHELLIPSIS,0,-1,20,78,660,24);
     play=child(L"BUTTON","Play",WS_TABSTOP,4004,-1,20,108,90,28);replay=child(L"BUTTON","Replay",WS_TABSTOP,4005,-1,116,108,90,28);ab=child(L"BUTTON","Raw / Processed",WS_TABSTOP,4006,-1,212,108,150,28);
     child(L"BUTTON","Focus ME",WS_TABSTOP,4007,-1,368,108,100,28);
-    tabs=child(WC_TABCONTROLW,"",WS_TABSTOP|WS_CLIPSIBLINGS,4008,-1,14,148,672,486);
-    SetWindowTheme(tabs,L"",L""); // Classic tabs paint the strip and page with COLOR_BTNFACE.
+    tabs=child(WC_TABCONTROLW,"",WS_TABSTOP|WS_CLIPSIBLINGS|TCS_OWNERDRAWFIXED,4008,-1,14,148,672,486);
+    if(!dark)SetWindowTheme(tabs,L"",L""); // Classic tabs paint the strip and page with COLOR_BTNFACE.
     for(int i=0;i<ameditor::page_count;++i){auto text=amwin::wide(ameditor::pages[i]);TCITEMW item{};item.mask=TCIF_TEXT;item.pszText=text.data();TabCtrl_InsertItem(tabs,i,&item);}
     for(int i=0;i<ameditor::count;++i){const auto& s=ameditor::controls[i];int y0=182+s.y;
       if(s.kind==ameditor::toggle)controls[i]=child(L"BUTTON",s.label,WS_TABSTOP|BS_AUTOCHECKBOX,4100+i,s.page,16+s.x,y0,s.w,26);
@@ -70,7 +72,8 @@ struct EditorPanel {
         if(s.kind==ameditor::number){controls[i]=child(TRACKBAR_CLASSW,"",WS_TABSTOP|TBS_HORZ|TBS_NOTICKS,4100+i,s.page,238,y0,282,26);
           SendMessageW(controls[i],TBM_SETRANGEMIN,FALSE,static_cast<LPARAM>(s.low*100));SendMessageW(controls[i],TBM_SETRANGEMAX,TRUE,static_cast<LPARAM>(s.high*100));SendMessageW(controls[i],TBM_SETPAGESIZE,0,100);
           numbers[i]=child(L"EDIT","",WS_TABSTOP|ES_AUTOHSCROLL,4200+i,s.page,530,y0,108,26);SendMessageW(numbers[i],EM_SETLIMITTEXT,32,0);
-        }else if(s.kind==ameditor::choice){controls[i]=child(WC_COMBOBOXW,"",WS_TABSTOP|CBS_DROPDOWNLIST,4100+i,s.page,238,y0,400,160);
+        }else if(s.kind==ameditor::choice){controls[i]=child(WC_COMBOBOXW,"",WS_TABSTOP|CBS_DROPDOWNLIST|CBS_OWNERDRAWFIXED|CBS_HASSTRINGS,4100+i,s.page,238,y0,400,160);
+          SetWindowSubclass(controls[i],comboFaceProc,1,0);
           for(const char* meter:ameditor::meters)SendMessageW(controls[i],CB_ADDSTRING,0,reinterpret_cast<LPARAM>(amwin::wide(meter).c_str()));
         }else {controls[i]=child(L"EDIT","",WS_TABSTOP|ES_AUTOHSCROLL,4100+i,s.page,238,y0,400,26);SendMessageW(controls[i],EM_SETLIMITTEXT,128,0);}
       }
@@ -79,6 +82,7 @@ struct EditorPanel {
     measurement=child(L"EDIT","",WS_TABSTOP|ES_MULTILINE|ES_READONLY|WS_VSCROLL,0,1,30,182+ameditor::measurementY,608,70);
     for(int p=0;p<ameditor::page_count;++p)child(L"STATIC",ameditor::help[p],SS_NOPREFIX,0,p,30,182+ameditor::helpY[p],608,p==1?42:104);
     notice=child(L"STATIC","",SS_NOPREFIX,0,-1,20,644,554,46);child(L"BUTTON","Done",WS_TABSTOP|BS_DEFPUSHBUTTON,4009,-1,590,650,90,28);
+    if(dark)applyDarkTheme(window,presetTips);
     layout();
   }
   void event(Json e){if(paused || updating)return;e["id"]=state.at("id");enqueue("editor@"+e.dump());}
@@ -137,7 +141,10 @@ struct EditorPanel {
     auto self=reinterpret_cast<EditorPanel*>(GetWindowLongPtrW(w,GWLP_USERDATA));
     if(m==WM_NCCREATE){self=static_cast<EditorPanel*>(reinterpret_cast<CREATESTRUCTW*>(l)->lpCreateParams);SetWindowLongPtrW(w,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(self));}
     if(!self)return DefWindowProcW(w,m,p,l);
-    if(m==WM_CTLCOLORSTATIC || m==WM_CTLCOLORBTN)return dialogControlColor(w,m,p,l);
+    if(m>=WM_CTLCOLORMSGBOX && m<=WM_CTLCOLORSTATIC)return dialogControlColor(w,m,p,l);
+    if(m==WM_ERASEBKGND)return dialogEraseBackground(w,p);
+    if(m==WM_DRAWITEM && drawBarControl(reinterpret_cast<const DRAWITEMSTRUCT*>(l)))return TRUE;
+    if(m==WM_MEASUREITEM && measureCombo(w,reinterpret_cast<MEASUREITEMSTRUCT*>(l)))return TRUE;
     if(m==WM_CLOSE){self->close(true);return 0;}
     if(m==WM_MOUSEWHEEL){self->scrollTo(self->scrollOffset-static_cast<short>(HIWORD(p))/WHEEL_DELTA*48);return 0;}
     if(m==WM_VSCROLL){SCROLLINFO info{sizeof(info),SIF_ALL};GetScrollInfo(w,SB_VERT,&info);int n=self->scrollOffset;
@@ -153,6 +160,7 @@ struct EditorPanel {
         else if(id>=4100 && id<4100+ameditor::count){int i=id-4100;const auto& s=ameditor::controls[i];
           if(s.kind==ameditor::text && code==EN_KILLFOCUS)self->fieldChanged(i);
           else if(s.kind==ameditor::toggle && code==BN_CLICKED)self->event({{"op","set"},{"key",s.key},{"value",SendMessageW(self->controls[i],BM_GETCHECK,0,0)==BST_CHECKED}});
+          else if(s.kind==ameditor::choice && code==CBN_DROPDOWN)themeComboDropdown(self->controls[i]);
           else if(s.kind==ameditor::choice && code==CBN_SELCHANGE){int k=static_cast<int>(SendMessageW(self->controls[i],CB_GETCURSEL,0,0));if(k>=0 && k<3)self->event({{"op","set"},{"key",s.key},{"value",ameditor::metrics[k]}});}
         }else if(code==BN_CLICKED){self->commitFocused();if(id==4009)self->close(true);
           else if(id>=4001 && id<=4007){const char* op[]={"save","revert","fx","play","replay","ab","focus"};self->event({{"op",op[id-4001]}});}

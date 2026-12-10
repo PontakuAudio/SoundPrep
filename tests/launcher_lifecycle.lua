@@ -9,7 +9,8 @@ local ok,err=xpcall(function()
     local attached,updated,polled,ticks,published,detached=0,0,0,0,0,0
     local app={project=project,draft={name='Unsaved value'},explorer={window=function()return window end,control=function()return list end}}
     local r={GetOS=function()return 'Linux'end,GetExtState=function()return ''end,atexit=function(fn)at_exit=fn end,
-      APIExists=function(name)return name=='AM_DropContext'end,AM_DropContext=function()return modal and 'drag' or ''end,
+      GetAppVersion=function()return '7.86'end,
+      APIExists=function(name)return name=='AM_DropContext' or name=='CF_CreatePreview' or name=='CF_PCM_Source_SetSectionInfo' or name=='JS_Window_Find' or name=='JS_File_Stat' or name=='MediaExplorerGetLastPlayedFileInfo'end,AM_DropContext=function()return modal and 'drag' or ''end,
       EnumProjects=function()return project end,defer=function(fn)callback=fn end,
       ShowMessageBox=function(text)dialog=text end,
       AM_BarAttach=function(w,l)assert(w==window and l==list);attached=attached+1;return not fail_attach end,

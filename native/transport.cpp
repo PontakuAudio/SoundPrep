@@ -12,6 +12,7 @@
 #ifdef _WIN32
 extern "C" void AMPlatformRegister(int(*)(const char*,void*),void*(*)(const char*));
 extern "C" void AMBarKeyboardRegister(int(*)(const char*,void*),bool);
+extern "C" void AMBarRegisterTheme(void*(*)(const char*));
 extern "C" void AMWinSearchDetach();
 extern "C" const char* AMDropDiagnostics();
 extern "C" void AMSelectionRegister(int(*)(const char*,void*),void*(*)(const char*));
@@ -276,6 +277,7 @@ extern "C" AM_EXPORT int ReaperPluginEntry(void*, am::PluginInfo* info) {
   AMPlatformRegister(info->Register,info->GetFunc);
   AMSelectionRegister(info->Register,info->GetFunc);
   AMBarKeyboardRegister(info->Register,true);
+  AMBarRegisterTheme(info->GetFunc);
   am::register_api("AM_DropDiagnostics",reinterpret_cast<void*>(AMDropDiagnostics),
     reinterpret_cast<void*>(+[](void**,int)->void*{return const_cast<char*>(AMDropDiagnostics());}),
     "const char*\0\0\0Read the bounded Windows drop trace and adapter revision. No project changes.");

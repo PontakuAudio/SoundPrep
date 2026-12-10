@@ -19,24 +19,31 @@ struct ChannelPanel {
     SetWindowPos(window,nullptr,x,y,width,height,SWP_NOZORDER|SWP_NOACTIVATE);
   }
   void create(HWND a,HFONT f){
-    anchor=a;font=f;WNDCLASSW wc{};wc.lpfnWndProc=proc;wc.hInstance=amwin::module();wc.lpszClassName=L"SoundPrepMicrophones";wc.hbrBackground=GetSysColorBrush(COLOR_BTNFACE);wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);RegisterClassW(&wc);
-    window=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_CONTROLPARENT,wc.lpszClassName,L"Select microphones",WS_POPUP|WS_CAPTION|WS_SYSMENU|WS_CLIPCHILDREN,0,0,1,1,GetAncestor(anchor,GA_ROOT),nullptr,wc.hInstance,this);
+    anchor=a;font=f;
+    const bool dark=effectiveDarkMode();
+    const auto cls=registerDialogClass(L"SoundPrepMicrophones",proc);
+    window=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_CONTROLPARENT,cls,L"Select microphones",WS_POPUP|WS_CAPTION|WS_SYSMENU|WS_CLIPCHILDREN,0,0,1,1,GetAncestor(anchor,GA_ROOT),nullptr,amwin::module(),this);
     if(!window)throw std::runtime_error("Cannot create microphone controls");position();
     file=child(L"STATIC",L"",SS_ENDELLIPSIS|SS_NOPREFIX,0,12,10,496,18);
     summary=child(L"STATIC",L"",SS_ENDELLIPSIS|SS_NOPREFIX,0,12,32,330,18);
     mode=child(L"BUTTON",L"",WS_TABSTOP,2206,354,28,154,26);
-    tips=CreateWindowExW(WS_EX_TOPMOST,TOOLTIPS_CLASSW,nullptr,WS_POPUP|TTS_ALWAYSTIP|TTS_NOPREFIX,CW_USEDEFAULT,CW_USEDEFAULT,CW_USEDEFAULT,CW_USEDEFAULT,window,nullptr,wc.hInstance,nullptr);
+    tips=CreateWindowExW(WS_EX_TOPMOST,TOOLTIPS_CLASSW,nullptr,WS_POPUP|TTS_ALWAYSTIP|TTS_NOPREFIX,CW_USEDEFAULT,CW_USEDEFAULT,CW_USEDEFAULT,CW_USEDEFAULT,window,nullptr,amwin::module(),nullptr);
     SendMessageW(tips,TTM_SETMAXTIPWIDTH,0,500);
     for(int i=0;i<8;++i){
-      microphones[i]=child(L"BUTTON",L"",WS_TABSTOP|BS_AUTOCHECKBOX|BS_PUSHLIKE|BS_MULTILINE,2100+i,12+(i%4)*125,58+(i/4)*46,121,40);
+      microphones[i]=child(L"BUTTON",L"",WS_TABSTOP|pushToggleStyle()|BS_MULTILINE,2100+i,12+(i%4)*125,58+(i/4)*46,121,40);
+      preparePushToggle(microphones[i]);
       TOOLINFOW tip{sizeof(tip)};tip.uFlags=TTF_IDISHWND|TTF_SUBCLASS;tip.hwnd=window;tip.uId=reinterpret_cast<UINT_PTR>(microphones[i]);tip.lpszText=const_cast<wchar_t*>(L"");SendMessageW(tips,TTM_ADDTOOLW,0,reinterpret_cast<LPARAM>(&tip));
     }
     const wchar_t* titles[]={L"< Previous 8",L"Next 8 >",L"All channels",L"Swap L / R",L"Play",L"Done"};
     const int shift=paged?0:34;
     const int rects[][4]={{12,156,112,26},{396,156,112,26},{12,190-shift,121,26},{137,190-shift,121,26},{262,190-shift,121,26},{387,190-shift,121,26}};
-    for(int i=0;i<6;++i)actions[i]=child(L"BUTTON",titles[i],WS_TABSTOP|(i==2?BS_AUTOCHECKBOX|BS_PUSHLIKE:BS_PUSHBUTTON),2200+i,rects[i][0],rects[i][1],rects[i][2],rects[i][3]);
+    for(int i=0;i<6;++i){
+      actions[i]=child(L"BUTTON",titles[i],WS_TABSTOP|(i==2?pushToggleStyle():BS_PUSHBUTTON),2200+i,rects[i][0],rects[i][1],rects[i][2],rects[i][3]);
+      if(i==2)preparePushToggle(actions[i]);
+    }
     page=child(L"STATIC",L"",SS_CENTER,0,132,161,252,18);notice=child(L"STATIC",L"",SS_ENDELLIPSIS|SS_NOPREFIX,0,12,230-shift,496,20);
     if(!paged){ShowWindow(actions[0],SW_HIDE);ShowWindow(actions[1],SW_HIDE);ShowWindow(page,SW_HIDE);}
+    if(dark)applyDarkTheme(window,tips);
   }
   std::wstring fit(std::wstring text,int width){
     HDC dc=GetDC(window);auto old=SelectObject(dc,font);SIZE size{};
@@ -100,7 +107,9 @@ struct ChannelPanel {
   static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM p,LPARAM l){
     auto self=reinterpret_cast<ChannelPanel*>(GetWindowLongPtrW(w,GWLP_USERDATA));
     if(m==WM_NCCREATE){self=static_cast<ChannelPanel*>(reinterpret_cast<CREATESTRUCTW*>(l)->lpCreateParams);SetWindowLongPtrW(w,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(self));}
-    if(m==WM_CTLCOLORSTATIC || m==WM_CTLCOLORBTN)return dialogControlColor(w,m,p,l);
+    if(m>=WM_CTLCOLORMSGBOX && m<=WM_CTLCOLORSTATIC)return dialogControlColor(w,m,p,l);
+    if(m==WM_ERASEBKGND)return dialogEraseBackground(w,p);
+    if(m==WM_DRAWITEM && drawPushToggle(reinterpret_cast<const DRAWITEMSTRUCT*>(l)))return TRUE;
     if(self && (m==WM_CLOSE || (m==WM_ACTIVATE && LOWORD(p)==WA_INACTIVE))){self->close(true);return 0;}
     if(self && m==WM_COMMAND && HIWORD(p)==BN_CLICKED){
       try{int id=LOWORD(p);if(id>=2100 && id<2108)self->clickMicrophone(id-2100,(GetKeyState(VK_CONTROL)&0x8000)!=0);

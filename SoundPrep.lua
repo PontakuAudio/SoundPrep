@@ -1,5 +1,5 @@
 -- @description SoundPrep - Start here
--- @version 0.11.20
+-- @version 0.11.21
 -- @author Pontaku Audio
 local script=debug.getinfo(1,'S').source:sub(2)
 local root=script:match('^(.*)[/\\]')
@@ -20,6 +20,7 @@ local ok,err=xpcall(function()
     reaper.ShowMessageBox(notice,'SoundPrep',0)
     return
   end
+  if not require('am.deps').present(reaper) then return end
   app=App.new(reaper,root,root..'/data')
 end,debug.traceback)
 if not ok then reaper.ShowMessageBox(tostring(err),'SoundPrep',0);return end

@@ -38,6 +38,7 @@ local I=require('am.insert');local Explorer=require('am.media_explorer');local E
 local L=require('am.loudness');local Analysis=require('am.analysis_policy')
 local saved={reaper=reaper,read=U.read,explorer=Explorer.new,stamp=D.stamp,render=D.render,
   prepare=I.prepare,stage=I.stage,cached=I.cached,source=I.source,replace=I.replace,peaks=I.build_missing_peaks}
+local temps={}
 local ok,err=xpcall(function()
   local project={};local input={};local ext,context,items,calls,transport,cache,transform,tempo,measurements
   local paths={'/mono.wav','/stereo.wav','/multi.wav'}
@@ -121,7 +122,7 @@ local ok,err=xpcall(function()
     end
     local prepared=J.decode(ext.prepared)
     for i=#files,1,-1 do
-      local file=files[i];local source={path=file}
+      local file=(options.item_paths or files)[i];local source={path=file}
       if not options.list then source={parent=source,offset=2,length=5}end
       items[#items+1]={guid='item-'..i,path=file,take={source=source},position=3+i,length=options.list and 10 or 5}
     end
@@ -208,7 +209,31 @@ local ok,err=xpcall(function()
         pending[1].entries[1].snapshot.path==paths[3],'Gain-only files entered the deferred render queue')
     else assert(calls.prepare==1 and calls.replaced==1 and not ext.queue)end
   end
+  local function temp(bytes)
+    local path=os.tmpname();temps[#temps+1]=path
+    local f=assert(io.open(path,'wb'));assert(f:write(bytes));assert(f:close())
+    channels[path]=2;return path
+  end
+  local prefix=string.rep('\0',65536)
+  local original=temp(prefix..'A');local inserted=temp(prefix..'A')
+  -- Exercise both the transaction match and the editable take's source check.
+  I.source=saved.source
+  r.SetMediaItemTake_Source=function(take,source)take.source=source;return true end
+  r.GetTake=function(item)return item.take end
+  r.GetMediaItemTakeInfo_Value=function(take,key)return take[key]or 0 end
+  r.SetItemStateChunk=function()return true end
+  r.TakeFX_GetCount=function()return 0 end;r.TakeFX_Show=function()end
+  run{paths={original},item_paths={inserted},auto_render=false,transform={pitch_semitones=1}}
+  assert(items[1].take.source.path==original and ext.queue)
+  local function mismatch(options)
+    local accepted=pcall(run,options)
+    assert(not accepted and calls.accepted==false and ext.message:match('^Drop cancelled:') and
+      ext.message:find('Drop source does not match the Macro snapshot',1,true),ext.message)
+  end
+  mismatch{paths={original},item_paths={temp(prefix..'B')}}
+  mismatch{list=true,paths={original,temp(prefix..'A')},item_paths={inserted,inserted}}
 end,debug.traceback)
+for _,path in ipairs(temps)do os.remove(path)end
 reaper,U.read,Explorer.new,D.stamp,D.render=saved.reaper,saved.read,saved.explorer,saved.stamp,saved.render
 I.prepare,I.stage,I.cached,I.source,I.replace,I.build_missing_peaks=saved.prepare,saved.stage,saved.cached,saved.source,saved.replace,saved.peaks
 assert(ok,err)

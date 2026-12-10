@@ -63,6 +63,11 @@ function M.finish(r,project,prepared,item_ids)
       local _,original=r.GetSetMediaItemTakeInfo_String(take,'P_EXT:ORIGINAL_FILENAME','',false)
       local match
       for i,plan in ipairs(available)do if U.path_equal(plan.original,path) or U.path_equal(plan.original,original) then match=i;break end end
+      if not match then
+        local matches={}
+        for i,plan in ipairs(available)do if U.same_file(plan.original,path)then matches[#matches+1]=i end end
+        if #matches==1 then match=matches[1]end
+      end
       assert(match,'Drop source does not match the Macro snapshot')
       local plan=table.remove(available,match)
       local entry=prepared.entries and table.remove(entries,match)

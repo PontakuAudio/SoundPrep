@@ -23,18 +23,19 @@ struct SettingsPanel {
     if(old)DeleteObject(old);
   }
   void create(HWND anchor){
-    WNDCLASSW wc{};wc.lpfnWndProc=proc;wc.hInstance=amwin::module();wc.lpszClassName=L"SoundPrepAppSettings";wc.hbrBackground=GetSysColorBrush(COLOR_BTNFACE);wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);RegisterClassW(&wc);
+    const bool dark=effectiveDarkMode();
+    const auto cls=registerDialogClass(L"SoundPrepAppSettings",proc);
     RECT a{};GetWindowRect(anchor,&a);RECT frame{0,0,amwin::scale(anchor,640),amwin::scale(anchor,586)};
     DWORD style=WS_POPUP|WS_CAPTION|WS_SYSMENU|WS_CLIPCHILDREN;
     AdjustWindowRectExForDpi(&frame,style,FALSE,WS_EX_TOOLWINDOW|WS_EX_CONTROLPARENT,GetDpiForWindow(anchor));
     MONITORINFO monitor{sizeof(monitor)};GetMonitorInfoW(MonitorFromWindow(anchor,MONITOR_DEFAULTTONEAREST),&monitor);
     int width=frame.right-frame.left,height=frame.bottom-frame.top;
     int x=std::max(monitor.rcWork.left,std::min(a.left,monitor.rcWork.right-width)),y=std::max(monitor.rcWork.top,std::min(a.bottom,monitor.rcWork.bottom-height));
-    window=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_CONTROLPARENT,wc.lpszClassName,L"SoundPrep — App settings",style,x,y,width,height,GetAncestor(anchor,GA_ROOT),nullptr,wc.hInstance,this);
+    window=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_CONTROLPARENT,cls,L"SoundPrep — App settings",style,x,y,width,height,GetAncestor(anchor,GA_ROOT),nullptr,amwin::module(),this);
     if(!window)throw std::runtime_error("Cannot create app settings");
     child(L"STATIC","App settings",SS_NOPREFIX,0,-1,20,12,600,24);
-    tabs=child(WC_TABCONTROLW,"",WS_TABSTOP|WS_CLIPSIBLINGS,3000,-1,14,46,612,476);
-    SetWindowTheme(tabs,L"",L""); // Classic tabs paint the strip and page with COLOR_BTNFACE.
+    tabs=child(WC_TABCONTROLW,"",WS_TABSTOP|WS_CLIPSIBLINGS|TCS_OWNERDRAWFIXED,3000,-1,14,46,612,476);
+    if(!dark)SetWindowTheme(tabs,L"",L""); // Classic tabs paint the strip and page with COLOR_BTNFACE.
     for(int i=0;i<amsettings::page_count;++i){auto text=amwin::wide(amsettings::pages[i]);TCITEMW item{};item.mask=TCIF_TEXT;item.pszText=text.data();TabCtrl_InsertItem(tabs,i,&item);}
     TabCtrl_SetCurSel(tabs,selected);
     for(int i=0;i<amsettings::count;++i){
@@ -64,6 +65,7 @@ struct SettingsPanel {
     resetDefaults=child(L"BUTTON","Reset to defaults",WS_TABSTOP,3304,3,30,240,190,28);
     notice=child(L"STATIC","",SS_NOPREFIX,0,-1,20,532,492,44);
     child(L"BUTTON","Done",WS_TABSTOP|BS_DEFPUSHBUTTON,3303,-1,530,536,90,28);
+    if(dark)applyDarkTheme(window);
     layout();
   }
   void event(Json event){if(!paused)enqueue("settings@"+event.dump());}
@@ -125,7 +127,9 @@ struct SettingsPanel {
     auto self=reinterpret_cast<SettingsPanel*>(GetWindowLongPtrW(w,GWLP_USERDATA));
     if(m==WM_NCCREATE){self=static_cast<SettingsPanel*>(reinterpret_cast<CREATESTRUCTW*>(l)->lpCreateParams);SetWindowLongPtrW(w,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(self));}
     if(!self)return DefWindowProcW(w,m,p,l);
-    if(m==WM_CTLCOLORSTATIC || m==WM_CTLCOLORBTN)return dialogControlColor(w,m,p,l);
+    if(m>=WM_CTLCOLORMSGBOX && m<=WM_CTLCOLORSTATIC)return dialogControlColor(w,m,p,l);
+    if(m==WM_ERASEBKGND)return dialogEraseBackground(w,p);
+    if(m==WM_DRAWITEM && drawBarControl(reinterpret_cast<const DRAWITEMSTRUCT*>(l)))return TRUE;
     if(m==WM_CLOSE){self->close(true);return 0;}
     if(m==WM_DPICHANGED){auto rect=reinterpret_cast<RECT*>(l);SetWindowPos(w,nullptr,rect->left,rect->top,rect->right-rect->left,rect->bottom-rect->top,SWP_NOZORDER|SWP_NOACTIVATE);self->layout();return 0;}
     if(m==WM_NOTIFY && reinterpret_cast<NMHDR*>(l)->hwndFrom==self->tabs && reinterpret_cast<NMHDR*>(l)->code==TCN_SELCHANGE){self->selected=TabCtrl_GetCurSel(self->tabs);self->layout();return 0;}
@@ -135,6 +139,11 @@ struct SettingsPanel {
         self->event({{"op","set"},{"key",amsettings::controls[i].key},{"value",value},{"commit",LOWORD(p)!=TB_THUMBTRACK}});return 0;
       }}
       if(m==WM_COMMAND){int id=LOWORD(p),code=HIWORD(p);
+        if(code==CBN_DROPDOWN && l){
+          HWND control=reinterpret_cast<HWND>(l);
+          wchar_t cls[32]{};
+          if(GetClassNameW(control,cls,32) && !lstrcmpiW(cls,WC_COMBOBOXW))themeComboDropdown(control);
+        }
         if(id>=3100 && id<3100+amsettings::count && code==BN_CLICKED){int i=id-3100;
           const auto& s=amsettings::controls[i];
           if(s.kind==amsettings::toggle)self->event({{"op","set"},{"key",s.key},{"value",SendMessageW(self->controls[i],BM_GETCHECK,0,0)==BST_CHECKED}});

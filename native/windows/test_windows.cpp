@@ -15,6 +15,8 @@ extern "C" bool AMBarSetState(const char*);
 extern "C" const char* AMBarPoll();
 extern "C" const char* AMBarGeometry();
 extern "C" void AMBarDetach();
+extern "C" void AMBarRegisterTheme(void*(*)(const char*));
+void AMBarSetOsDarkModeForTest(bool (*probe)());
 extern "C" void AMBarKeyboardRegister(int(*)(const char*,void*),bool);
 extern "C" void AMSearchRegister(int(*)(const char*,void*),void*(*)(const char*));
 extern "C" void AMWinSearchDetach();
@@ -127,6 +129,172 @@ void checkControlColor(HWND parent,HWND child,UINT message){
   assert(GetBkMode(dc)==(dialogSurface?TRANSPARENT:defaultMode) && GetTextColor(dc)==defaultText);
   ReleaseDC(parent,dc);
 }
+void checkEraseBackground(HWND window,COLORREF expected){
+  assert(window);
+  HDC screen=GetDC(window);assert(screen);
+  HDC dc=CreateCompatibleDC(screen);
+  HBITMAP bitmap=CreateCompatibleBitmap(screen,1,1);
+  ReleaseDC(window,screen);
+  assert(dc && bitmap);
+  HGDIOBJ oldBitmap=SelectObject(dc,bitmap);assert(oldBitmap);
+  assert(PatBlt(dc,0,0,1,1,expected==RGB(0,0,0)?WHITENESS:BLACKNESS));
+  assert(SendMessageW(window,WM_ERASEBKGND,reinterpret_cast<WPARAM>(dc),0)==1);
+  assert(GetPixel(dc,0,0)==expected);
+  SelectObject(dc,oldBitmap);
+  DeleteObject(bitmap);
+  DeleteDC(dc);
+}
+void checkDarkControlColor(HWND parent,HWND child,UINT message,COLORREF text){
+  assert(parent && child);
+  HDC dc=GetDC(parent);assert(dc);
+  const auto brush=SendMessageW(parent,message,reinterpret_cast<WPARAM>(dc),reinterpret_cast<LPARAM>(child));
+  LOGBRUSH surface{};
+  assert(GetObjectW(reinterpret_cast<HBRUSH>(brush),sizeof(surface),&surface)==sizeof(surface));
+  assert(surface.lbColor==RGB(0x2B,0x2B,0x2B) && GetBkColor(dc)==surface.lbColor && GetTextColor(dc)==text);
+  ReleaseDC(parent,dc);
+}
+void checkPushToggle(HWND parent,int id,LRESULT checked,COLORREF expectedText=GetSysColor(COLOR_BTNTEXT)){
+  HWND button=GetDlgItem(parent,id);
+  assert(button && (GetWindowLongPtrW(button,GWL_STYLE)&BS_TYPEMASK)==BS_OWNERDRAW);
+  assert(SendMessageW(button,BM_GETCHECK,0,0)==checked);
+  DRAWITEMSTRUCT item{};
+  item.CtlType=ODT_BUTTON;item.CtlID=id;item.itemAction=ODA_DRAWENTIRE;item.hwndItem=button;
+  // Record the selected text color because the owner-draw handler restores the DC.
+  item.hDC=CreateEnhMetaFileW(nullptr,nullptr,nullptr,nullptr);
+  assert(item.hDC && GetClientRect(button,&item.rcItem));
+  SetTextColor(item.hDC,expectedText^RGB(255,255,255));
+  assert(SendMessageW(parent,WM_DRAWITEM,id,reinterpret_cast<LPARAM>(&item))==TRUE);
+  HENHMETAFILE drawing=CloseEnhMetaFile(item.hDC);assert(drawing);
+  COLORREF text=CLR_INVALID;
+  assert(EnumEnhMetaFile(nullptr,drawing,+[](HDC,HANDLETABLE*,const ENHMETARECORD* record,int,LPARAM data)->int{
+    if(record->iType==EMR_SETTEXTCOLOR)
+      *reinterpret_cast<COLORREF*>(data)=reinterpret_cast<const EMRSETTEXTCOLOR*>(record)->crColor;
+    return TRUE;
+  },&text,nullptr));
+  assert(text==expectedText);
+  DeleteEnhMetaFile(drawing);
+}
+void checkPushToggleFace(HWND parent,int id,bool dark){
+  HWND button=GetDlgItem(parent,id);assert(button);
+  DRAWITEMSTRUCT item{};
+  item.CtlType=ODT_BUTTON;item.CtlID=id;item.itemAction=ODA_DRAWENTIRE;item.hwndItem=button;
+  assert(GetClientRect(button,&item.rcItem));
+  const int width=item.rcItem.right,height=item.rcItem.bottom;
+  assert(width>0 && height>0);
+  HDC screen=GetDC(button);assert(screen);
+  item.hDC=CreateCompatibleDC(screen);
+  HBITMAP bitmap=CreateCompatibleBitmap(screen,width,height);
+  ReleaseDC(button,screen);
+  assert(item.hDC && bitmap);
+  HGDIOBJ oldBitmap=SelectObject(item.hDC,bitmap);assert(oldBitmap);
+  assert(PatBlt(item.hDC,0,0,width,height,dark?WHITENESS:BLACKNESS));
+  // Keep the centre pixel clear of label glyphs while sampling the face.
+  const auto label=amwin::text(button);
+  assert(SetWindowTextW(button,L""));
+  assert(SendMessageW(parent,WM_DRAWITEM,id,reinterpret_cast<LPARAM>(&item))==TRUE);
+  const COLORREF face=GetPixel(item.hDC,width/2,height/2);
+  assert(SetWindowTextW(button,label.c_str()));
+  assert(face!=CLR_INVALID);
+  if(dark)assert(GetRValue(face)<0x80 && GetGValue(face)<0x80 && GetBValue(face)<0x80);
+  else assert(GetRValue(face)>0xC0 && GetGValue(face)>0xC0 && GetBValue(face)>0xC0);
+  SelectObject(item.hDC,oldBitmap);
+  DeleteObject(bitmap);
+  DeleteDC(item.hDC);
+}
+void checkComboFace(HWND parent,int id,bool dark){
+  HWND combo=GetDlgItem(parent,id);assert(combo);
+  assert(GetWindowLongPtrW(combo,GWL_STYLE)&CBS_OWNERDRAWFIXED);
+  DRAWITEMSTRUCT item{};
+  item.CtlType=ODT_COMBOBOX;item.CtlID=id;item.itemID=static_cast<UINT>(-1);
+  item.itemAction=ODA_DRAWENTIRE;item.hwndItem=combo;
+  assert(GetClientRect(combo,&item.rcItem));
+  item.rcItem.bottom=std::min(item.rcItem.bottom,24L);
+  const int width=item.rcItem.right,height=item.rcItem.bottom;
+  assert(width>20 && height>12);
+  HDC screen=GetDC(combo);assert(screen);
+  item.hDC=CreateCompatibleDC(screen);
+  HBITMAP bitmap=CreateCompatibleBitmap(screen,width,24);
+  ReleaseDC(combo,screen);
+  assert(item.hDC && bitmap);
+  HGDIOBJ oldBitmap=SelectObject(item.hDC,bitmap);assert(oldBitmap);
+  const DWORD sentinel=dark?WHITENESS:BLACKNESS;
+  assert(PatBlt(item.hDC,0,0,width,height,sentinel));
+  assert(SendMessageW(parent,WM_DRAWITEM,id,reinterpret_cast<LPARAM>(&item))==TRUE);
+  const COLORREF face=GetPixel(item.hDC,width-10,4); // Above the arrow.
+  assert(face!=CLR_INVALID);
+  if(dark)assert(GetRValue(face)<0x80 && GetGValue(face)<0x80 && GetBValue(face)<0x80);
+  else assert(face==GetSysColor(COLOR_WINDOW));
+
+  // Exercise the control's own paint path with a populated selection.
+  assert(PatBlt(item.hDC,0,0,width,height,sentinel));
+  SendMessageW(combo,WM_PRINTCLIENT,reinterpret_cast<WPARAM>(item.hDC),PRF_CLIENT);
+  assert(GetPixel(item.hDC,width-10,4)==face);
+
+  item.itemID=0;
+  item.rcItem.left=4; // Put (8,12) inside the six-pixel text inset.
+  item.rcItem.bottom=24;
+  assert(PatBlt(item.hDC,0,0,width,24,sentinel));
+  assert(SendMessageW(parent,WM_DRAWITEM,id,reinterpret_cast<LPARAM>(&item))==TRUE);
+  const COLORREF row=GetPixel(item.hDC,8,12);
+  assert(row!=CLR_INVALID);
+  if(dark)assert(GetRValue(row)<0x80 && GetGValue(row)<0x80 && GetBValue(row)<0x80);
+  else assert(row==GetSysColor(COLOR_WINDOW));
+  SelectObject(item.hDC,oldBitmap);
+  DeleteObject(bitmap);
+  DeleteDC(item.hDC);
+}
+LRESULT CALLBACK observeThemeChange(HWND w,UINT m,WPARAM p,LPARAM l,UINT_PTR,DWORD_PTR data){
+  if(m==WM_THEMECHANGED)*reinterpret_cast<bool*>(data)=true;
+  return DefSubclassProc(w,m,p,l);
+}
+int placedWidth(HWND control){
+  RECT rect{};assert(GetWindowRect(control,&rect));
+  return rect.right-rect.left;
+}
+void checkComboWidth(HWND combo){
+  const int count=static_cast<int>(SendMessageW(combo,CB_GETCOUNT,0,0));assert(count>0);
+  HDC dc=GetDC(combo);assert(dc);
+  auto oldFont=SelectObject(dc,reinterpret_cast<HFONT>(SendMessageW(combo,WM_GETFONT,0,0)));
+  int widest=0;
+  for(int i=0;i<count;++i){
+    int length=static_cast<int>(SendMessageW(combo,CB_GETLBTEXTLEN,i,0));assert(length>=0);
+    std::wstring label(length+1,L'\0');
+    length=static_cast<int>(SendMessageW(combo,CB_GETLBTEXT,i,reinterpret_cast<LPARAM>(label.data())));assert(length>=0);
+    SIZE size{};assert(GetTextExtentPoint32W(dc,label.data(),length,&size));
+    widest=std::max(widest,static_cast<int>(size.cx));
+  }
+  SelectObject(dc,oldFont);ReleaseDC(combo,dc);
+  const int expected=std::clamp(MulDiv(widest,96,GetDpiForWindow(combo))+36,96,210);
+  assert(placedWidth(combo)==amwin::scale(combo,expected));
+}
+void checkTabItem(HWND parent,HWND tabs,int index,bool selected,bool dark){
+  assert(tabs && (GetWindowLongPtrW(tabs,GWL_STYLE)&TCS_OWNERDRAWFIXED));
+  assert((TabCtrl_GetCurSel(tabs)==index)==selected);
+  DRAWITEMSTRUCT item{};
+  item.CtlType=ODT_TAB;item.CtlID=GetDlgCtrlID(tabs);item.itemID=index;
+  item.itemAction=ODA_DRAWENTIRE;item.hwndItem=tabs;
+  assert(TabCtrl_GetItemRect(tabs,index,&item.rcItem));
+  // Translate the tab's client rectangle into the item-sized bitmap.
+  OffsetRect(&item.rcItem,-item.rcItem.left,-item.rcItem.top);
+  const int width=item.rcItem.right,height=item.rcItem.bottom;
+  assert(width>4 && height>0);
+  HDC screen=GetDC(tabs);assert(screen);
+  item.hDC=CreateCompatibleDC(screen);
+  HBITMAP bitmap=CreateCompatibleBitmap(screen,width,height);
+  ReleaseDC(tabs,screen);
+  assert(item.hDC && bitmap);
+  HGDIOBJ oldBitmap=SelectObject(item.hDC,bitmap);assert(oldBitmap);
+  const COLORREF lightFace=GetSysColor(selected?COLOR_WINDOW:COLOR_BTNFACE);
+  assert(PatBlt(item.hDC,0,0,width,height,(dark || lightFace==RGB(0,0,0))?WHITENESS:BLACKNESS));
+  assert(SendMessageW(parent,WM_DRAWITEM,item.CtlID,reinterpret_cast<LPARAM>(&item))==TRUE);
+  const COLORREF face=GetPixel(item.hDC,4,height/2);
+  assert(face!=CLR_INVALID);
+  if(dark)assert(GetRValue(face)<0x80 && GetGValue(face)<0x80 && GetBValue(face)<0x80);
+  else assert(face==lightFace);
+  SelectObject(item.hDC,oldBitmap);
+  DeleteObject(bitmap);
+  DeleteDC(item.hDC);
+}
 void checkTabSurface(HWND tabs){
   assert(tabs && !GetWindowTheme(tabs));
   RECT client{},lastTab{};
@@ -154,7 +322,9 @@ int main(){using namespace test;
   root=create(L"AMTestRoot",10,10,1280,900);assert(root);
   HWND list=CreateWindowExW(0,WC_LISTVIEWW,L"",WS_CHILD|WS_VISIBLE|LVS_REPORT,170,40,1000,500,root,reinterpret_cast<HMENU>(1001),amwin::module(),nullptr);assert(list);
   HWND search=CreateWindowExW(0,L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWN|WS_TABSTOP,200,5,250,200,root,reinterpret_cast<HMENU>(1015),amwin::module(),nullptr);assert(search);
-  AMSearchRegister(registerApi,get);AMPlatformRegister(registerApi,get);
+  AMSearchRegister(registerApi,get);AMPlatformRegister(registerApi,get);AMBarRegisterTheme(get); // Host without IsDarkMode.
+  static bool appsDark=false;
+  AMBarSetOsDarkModeForTest(+[](){return appsDark;});
   auto read=reinterpret_cast<const char*(*)(void*)>(apis.at("API_AM_SearchRead"));auto write=reinterpret_cast<bool(*)(void*,const char*,const char*)>(apis.at("API_AM_SearchWrite"));
   SetWindowTextW(search,L"金属 slam");assert(Json::parse(read(root))["text"]=="金属 slam");
   assert(!write(root,"stale","lost") && write(root,"金属 slam","metal"));
@@ -172,12 +342,19 @@ int main(){using namespace test;
   auto invalidState=state;invalidState["paused"]=true;invalidState["macros"]=Json::array();invalidState["search"]["open"]=Json::array();
   assert(!AMBarSetState(invalidState.dump().c_str()));assert(Json::parse(AMBarGeometry())==geometry);
   HWND bar=FindWindowExW(root,nullptr,L"AuditionMacroBar",nullptr);assert(bar);SendMessageW(bar,WM_COMMAND,MAKEWPARAM(100+amcontract::edit,BN_CLICKED),0);assert(std::string(AMBarPoll())=="edit");
-  const auto faceClassBrush=reinterpret_cast<ULONG_PTR>(GetSysColorBrush(COLOR_BTNFACE));
-  assert(GetClassLongPtrW(bar,GCLP_HBRBACKGROUND)==faceClassBrush);
+  const auto lightFace=GetSysColor(COLOR_BTNFACE);
+  checkEraseBackground(bar,lightFace);
   checkControlColor(bar,findChild(bar,L"Static",0),WM_CTLCOLORSTATIC);
   checkControlColor(bar,GetDlgItem(bar,100+amcontract::raw),WM_CTLCOLORBTN);
+  checkPushToggle(bar,100+amcontract::raw,BST_CHECKED);
+  checkPushToggle(bar,200,BST_UNCHECKED);
+  checkPushToggleFace(bar,200,false);
+  checkComboFace(bar,100+amcontract::target,false);
   assert(IsWindowEnabled(GetDlgItem(bar,100+amcontract::raw)) && IsWindowEnabled(GetDlgItem(bar,200)));
   assert(amwin::text(GetDlgItem(bar,100+amcontract::raw))==L"Raw" && amwin::text(GetDlgItem(bar,200))==L"Heavy");
+  const int rawWidth=placedWidth(GetDlgItem(bar,100+amcontract::raw));
+  const int heavyWidth=placedWidth(GetDlgItem(bar,200));
+  assert(rawWidth<heavyWidth && heavyWidth<=amwin::scale(bar,156));
   HWND target=GetDlgItem(bar,100+amcontract::target);
   SendMessageW(target,CB_SETCURSEL,SendMessageW(target,CB_GETCOUNT,0,0)-1,0);
   SendMessageW(bar,WM_COMMAND,MAKEWPARAM(100+amcontract::target,CBN_SELCHANGE),reinterpret_cast<LPARAM>(target));
@@ -185,8 +362,12 @@ int main(){using namespace test;
   assert(SendMessageW(target,CB_GETCURSEL,0,0)==2); // Custom opens the editor; -14 remains active.
   HWND monitor=GetDlgItem(bar,100+amcontract::monitor);
   assert(amwin::text(target)==L"Norm -14.0 LUFS" && amwin::text(monitor)==L"Monitor -6.0 dB");
+  checkComboWidth(target);
+  checkComboWidth(monitor);
+  assert(placedWidth(target)<amwin::scale(bar,210));
   state["target_label"]="Norm 36.00 sones";assert(AMBarSetState(state.dump().c_str()));
   assert(amwin::text(target)==L"Norm 36.00 sones" && SendMessageW(target,CB_GETCOUNT,0,0)==2);
+  checkComboWidth(target);
   SendMessageW(target,CB_SETCURSEL,1,0);
   SendMessageW(bar,WM_COMMAND,MAKEWPARAM(100+amcontract::target,CBN_SELCHANGE),reinterpret_cast<LPARAM>(target));
   assert(std::string(AMBarPoll())=="target:custom" && amwin::text(target)==L"Norm 36.00 sones");
@@ -214,9 +395,12 @@ int main(){using namespace test;
     {"previous",false},{"next",false},{"all",false},{"downmix",false},{"can_downmix",true},{"can_swap",false},{"enabled",true},{"playing",false},{"page","1–6 / 6"},{"notice",""}};
   assert(AMBarSetState(state.dump().c_str()));
   HWND microphones=FindWindowW(L"SoundPrepMicrophones",nullptr);assert(microphones && GetWindow(microphones,GW_OWNER)==root);
-  assert(GetClassLongPtrW(microphones,GCLP_HBRBACKGROUND)==faceClassBrush);
+  const auto openChannels=state.at("channels");
+  checkEraseBackground(microphones,lightFace);
   checkControlColor(microphones,findChild(microphones,L"Static",0,L"six.wav"),WM_CTLCOLORSTATIC);
   checkControlColor(microphones,GetDlgItem(microphones,2100),WM_CTLCOLORBTN);
+  checkPushToggle(microphones,2100,BST_CHECKED);
+  checkPushToggle(microphones,2202,BST_UNCHECKED);
   assert(amwin::text(GetDlgItem(microphones,2100))==L"Boom && L\nch 1" && amwin::text(GetDlgItem(microphones,2101))==L"2");
   assert(!IsWindowVisible(GetDlgItem(microphones,2103)) && !IsWindowEnabled(GetDlgItem(microphones,2203)));
   HWND modeButton=findChild(microphones,L"Button",2206,L"Auto: Discrete");assert(modeButton && IsWindowVisible(modeButton));
@@ -238,7 +422,7 @@ int main(){using namespace test;
   std::ifstream settingsFile("tests/native-settings-state.json");state["settings"]=Json::parse(settingsFile);
   assert(AMBarSetState(state.dump().c_str()));HWND settings=FindWindowW(L"SoundPrepAppSettings",nullptr);assert(settings && GetWindow(settings,GW_OWNER)==root);
   SendMessageW(settings,WM_ACTIVATE,WA_INACTIVE,0);assert(IsWindowVisible(settings));
-  assert(GetClassLongPtrW(settings,GCLP_HBRBACKGROUND)==faceClassBrush);
+  checkEraseBackground(settings,lightFace);
   HWND settingsHeading=findChild(settings,L"Static",0,L"App settings");
   assert(settingsHeading && "Missing App settings heading");
   checkControlColor(settings,settingsHeading,WM_CTLCOLORSTATIC);
@@ -318,9 +502,11 @@ int main(){using namespace test;
   std::ifstream editorFile("tests/native-editor-state.json");state["editor"]=Json::parse(editorFile);
   state["editor"]["presets"][2]["label"]="Heavy"; // Duplicate names retain distinct IDs.
   assert(AMBarSetState(state.dump().c_str()));HWND editor=FindWindowW(L"SoundPrepPresetEditor",nullptr);assert(editor && GetWindow(editor,GW_OWNER)==root);
-  assert(GetClassLongPtrW(editor,GCLP_HBRBACKGROUND)==faceClassBrush);
+  checkEraseBackground(editor,lightFace);
   HWND editorTabs=GetDlgItem(editor,4008);
   checkTabSurface(editorTabs);assert(TabCtrl_GetItemCount(editorTabs)==3);
+  checkTabItem(editor,editorTabs,0,true,false);
+  checkTabItem(editor,editorTabs,1,false,false);
   HWND reverse=findChild(editor,L"Button",4101,L"Reverse"),preserve=findChild(editor,L"Button",4102,L"Preserve Pitch");
   assert(reverse && preserve && IsWindowVisible(reverse) && IsWindowVisible(preserve));
   const auto revRect=amwin::rect(reverse,editor),preserveRect=amwin::rect(preserve,editor);
@@ -339,7 +525,8 @@ int main(){using namespace test;
     if(page==1){SendMessageW(analyseButton,BM_CLICK,0,0);assert(Json::parse(std::string(AMBarPoll()).substr(7))["op"]=="analyse");}
   }
   assert(!GetDlgItem(editor,4000) && IsWindowVisible(GetDlgItem(editor,4400)) && !IsWindowVisible(GetDlgItem(editor,4404)));
-  assert(SendMessageW(GetDlgItem(editor,4401),BM_GETCHECK,0,0)==BST_CHECKED && SendMessageW(GetDlgItem(editor,4402),BM_GETCHECK,0,0)==BST_UNCHECKED);
+  checkPushToggle(editor,4401,BST_CHECKED);
+  checkPushToggle(editor,4402,BST_UNCHECKED);
   assert(amwin::rect(GetDlgItem(editor,4400),editor).top==amwin::rect(GetDlgItem(editor,4403),editor).top);
   SendMessageW(GetDlgItem(editor,4402),BM_CLICK,0,0);assert(Json::parse(std::string(AMBarPoll()).substr(7))["value"]=="dark");
   SendMessageW(editor,WM_ACTIVATE,WA_INACTIVE,0);assert(IsWindowVisible(editor));
@@ -464,6 +651,72 @@ int main(){using namespace test;
   assert(!IsWindowVisible(ambisonics) && SendMessageW(ambisonics,BM_GETCHECK,0,0)==BST_UNCHECKED);
   SetWindowPos(list,nullptr,original.left,original.top,original.right-original.left,original.bottom-original.top,SWP_NOZORDER|SWP_NOACTIVATE);
   AMBarDetach();assert(!IsWindow(settings) && !IsWindow(editor));RECT restored=amwin::rect(list,root);assert(EqualRect(&original,&restored));assert(std::string(AMBarGeometry())=="{}");
+  // Reattach in dark mode using the classes first registered in light mode.
+  static bool hostDark=true;
+  appsDark=true;
+  AMBarRegisterTheme(+[](const char* name)->void*{
+    assert(!std::strcmp(name,"IsDarkMode"));return reinterpret_cast<void*>(+[](){return hostDark;});
+  });
+  assert(AMBarAttach(root,list) && AMBarSetState(state.dump().c_str()));
+  bar=FindWindowExW(root,nullptr,L"AuditionMacroBar",nullptr);
+  assert(bar && GetClassLongPtrW(bar,GCLP_HBRBACKGROUND)==0);
+  settings=FindWindowW(L"SoundPrepAppSettings",nullptr);editor=FindWindowW(L"SoundPrepPresetEditor",nullptr);
+  const COLORREF darkFace=RGB(0x2B,0x2B,0x2B);
+  const COLORREF lightText=RGB(0xF2,0xF2,0xF2);
+  checkEraseBackground(bar,darkFace);
+  checkEraseBackground(settings,darkFace);
+  checkEraseBackground(editor,darkFace);
+  checkDarkControlColor(bar,GetDlgItem(bar,100+amcontract::raw),WM_CTLCOLORBTN,lightText);
+  checkPushToggle(bar,100+amcontract::raw,BST_UNCHECKED,lightText);
+  checkPushToggle(bar,203,BST_CHECKED,lightText);
+  checkPushToggleFace(bar,100+amcontract::raw,true);
+  checkPushToggleFace(bar,203,true);
+  checkComboFace(bar,100+amcontract::target,true);
+  editorTabs=GetDlgItem(editor,4008);
+  TabCtrl_SetCurSel(editorTabs,0);
+  checkTabItem(editor,editorTabs,0,true,true);
+  checkTabItem(editor,editorTabs,1,false,true);
+  checkPushToggle(editor,4400,BST_CHECKED,lightText);
+  checkDarkControlColor(editor,findChild(editor,L"Static",0,L"Rate"),WM_CTLCOLORSTATIC,lightText);
+  monitorEdit=GetDlgItem(settings,3202);
+  checkDarkControlColor(settings,monitorEdit,WM_CTLCOLOREDIT,lightText);
+  // Flip each source while the other stays dark, keeping the button and bar state intact.
+  HWND preset=GetDlgItem(bar,203);
+  bool themeChanged=false;
+  assert(SetWindowSubclass(preset,observeThemeChange,1,reinterpret_cast<DWORD_PTR>(&themeChanged)));
+  target=GetDlgItem(bar,100+amcontract::target);
+  monitor=GetDlgItem(bar,100+amcontract::monitor);
+  assert(target && monitor);
+  for(bool* setting:{&hostDark,&appsDark}){
+    for(bool dark:{false,true}){
+      *setting=dark;
+      themeChanged=false;
+      ValidateRect(target,nullptr);
+      ValidateRect(monitor,nullptr);
+      assert(AMBarSetState(state.dump().c_str()));
+      RECT r{};
+      assert(GetUpdateRect(target,&r,FALSE));
+      assert(GetUpdateRect(monitor,&r,FALSE));
+      assert(themeChanged && GetDlgItem(bar,203)==preset);
+      checkEraseBackground(bar,dark?darkFace:lightFace);
+      if(dark)checkDarkControlColor(bar,preset,WM_CTLCOLORBTN,lightText);
+      else checkControlColor(bar,preset,WM_CTLCOLORBTN);
+      checkPushToggle(bar,203,BST_CHECKED,dark?lightText:GetSysColor(COLOR_BTNTEXT));
+    }
+  }
+  assert(RemoveWindowSubclass(preset,observeThemeChange,1));
+  state["active"]="raw";state["channels"]=openChannels;assert(AMBarSetState(state.dump().c_str()));
+  checkPushToggle(bar,100+amcontract::raw,BST_CHECKED,lightText);
+  checkPushToggle(bar,203,BST_UNCHECKED,lightText);
+  microphones=FindWindowW(L"SoundPrepMicrophones",nullptr);
+  checkEraseBackground(microphones,darkFace);
+  checkDarkControlColor(microphones,GetDlgItem(microphones,2100),WM_CTLCOLORBTN,lightText);
+  checkPushToggle(microphones,2100,BST_CHECKED,lightText);
+  checkPushToggle(microphones,2202,BST_UNCHECKED,lightText);
+  assert(GetWindowLongPtrW(GetDlgItem(microphones,2100),GWL_STYLE)&BS_MULTILINE);
+  state["paused"]=true;assert(AMBarSetState(state.dump().c_str()) && !IsWindowEnabled(monitorEdit));
+  checkDarkControlColor(settings,monitorEdit,WM_CTLCOLORSTATIC,RGB(0x9E,0x9E,0x9E));
+  AMBarDetach();
   HWND arrange=create(L"AMTestArrange",500,550,600,180,root,1000),tcp=create(L"REAPERTCPDisplay",10,550,450,180,root),wave=create(L"AMTestWave",10,750,1000,80,root,1046);assert(tcp);
   HWND canvas=create(L"AMTestCanvas",0,0,500,150,arrange);assert(canvas);
   SetWindowSubclass(list,listNative,1,reinterpret_cast<DWORD_PTR>(arrange));

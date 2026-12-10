@@ -4,16 +4,16 @@
       "bytes": 1128784,
       "path": "prebuilt/reaper_audition_macro.dylib",
       "platform": "macos",
-      "sha256": "2f7881d80aba3eb5331985aad0c8a115a3a5766f59924726f21c64978b00a734"
+      "sha256": "08b08a084931ace385637db8bc10ebce25a4c70b57b38faad26bfbced336296d"
     },
     {
-      "bytes": 821248,
+      "bytes": 830464,
       "path": "prebuilt/reaper_audition_macro.dll",
       "platform": "windows",
-      "sha256": "94316efe2576ef9be1f24cede35dfa3f0d4970b1472e00a4c2bf5d7be0acd465"
+      "sha256": "7c851f0a2dcf97fc9b935be61d42a81e8bf4d8eb89ca3f4c274b80699223777f"
     }
   ],
-  "helper_version": "0.11.20",
+  "helper_version": "0.11.21",
   "schema": 1,
-  "version": "0.11.20"
+  "version": "0.11.21"
 }
