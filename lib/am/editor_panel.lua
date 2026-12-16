@@ -30,8 +30,8 @@ function M.state(a)
       a.editor_fx_changed=not ok or changed
     end
   end
-  local presets=J.array{{id='raw',label='Raw'}}
-  for _,m in ipairs(a.definition.macros)do presets[#presets+1]={id=m.id,label=a:preset_draft(m.id).name}end
+  local presets=J.array{{id='raw',label='Raw',active=true}}
+  for _,m in ipairs(a.definition.macros)do presets[#presets+1]={id=m.id,label=a:preset_draft(m.id).name,active=m.active~=false}end
   local measured=a:measurement();local gain,status=a:gain();local measurement='Loudness: '..tostring(status)
   if measured and measured.status=='ready'then
     if draft.normalization.metric~='lufs_m_max' and measured.zwicker_sones then
@@ -48,6 +48,7 @@ end
 local function dispatch(a,command)
   if command=='editor:close'then a.editor_panel_open=false;a.editor_delete_id=nil;return end
   local e=J.decode(command:sub(8));assert(type(e)=='table','Invalid editor event')
+  if e.op=='manager'then a:open_manager();return end
   local id=a.selected_id or 'raw'
   -- A queued edit from an old selection must never modify the newly active preset.
   assert(e.id==id,'Preset changed; edit was not applied')

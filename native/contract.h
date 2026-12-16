@@ -8,7 +8,9 @@ enum class Kind { missing, null_value, object, array, string, boolean, number };
 enum class ControlKind { button, toggle, popup };
 struct Control { const char* command; const char* title; const char* compact_title; ControlKind kind; int width; int compact_width; bool minimal; const char* tooltip; };
 struct Field { const char* name; Kind kind; bool required; };
-inline constexpr std::size_t max_macros=9;
+inline constexpr std::size_t max_macros=16;
+inline constexpr std::size_t max_presets=64;
+inline constexpr int manager_page_size=10;
 inline constexpr std::size_t max_search_groups=32;
 inline constexpr std::size_t max_json_bytes=131072;
 inline constexpr int compact_width=360;
@@ -30,7 +32,7 @@ inline constexpr std::array<Control,10> controls{{
   {"settings","Settings…","Settings",ControlKind::button,86,62,false,"App settings: playback, drops, cache and diagnostics. Stays open until closed."},
   {"quit","×","×",ControlKind::button,26,24,true,"Stop SoundPrep and restore native preview"},
 }};
-inline constexpr std::array<Field,18> fields{{
+inline constexpr std::array<Field,19> fields{{
   {"macros",Kind::array,true},
   {"active",Kind::string,true},
   {"status",Kind::string,true},
@@ -47,12 +49,14 @@ inline constexpr std::array<Field,18> fields{{
   {"ambisonics",Kind::boolean,false},
   {"ambisonics_available",Kind::boolean,false},
   {"channels",Kind::object,false},
+  {"manager",Kind::object,false},
   {"settings",Kind::object,false},
   {"editor",Kind::object,false},
 }};
-inline constexpr std::array<Field,2> macro_fields{{
+inline constexpr std::array<Field,3> macro_fields{{
   {"id",Kind::string,true},
   {"label",Kind::string,true},
+  {"active",Kind::boolean,false},
 }};
 inline constexpr std::array<Field,11> search_fields{{
   {"open",Kind::boolean,false},
@@ -93,6 +97,21 @@ inline constexpr std::array<Field,3> channel_item_fields{{
   {"channel",Kind::number,true},
   {"name",Kind::string,true},
   {"selected",Kind::boolean,true},
+}};
+inline constexpr std::array<Field,8> manager_fields{{
+  {"open",Kind::boolean,true},
+  {"notice",Kind::string,true},
+  {"page",Kind::string,true},
+  {"previous",Kind::boolean,true},
+  {"next",Kind::boolean,true},
+  {"total_count",Kind::number,true},
+  {"active_count",Kind::number,true},
+  {"items",Kind::array,true},
+}};
+inline constexpr std::array<Field,3> manager_item_fields{{
+  {"id",Kind::string,true},
+  {"label",Kind::string,true},
+  {"active",Kind::boolean,true},
 }};
 inline constexpr std::array<Field,8> settings_fields{{
   {"open",Kind::boolean,true},
@@ -144,8 +163,8 @@ inline constexpr std::array<Field,11> editor_value_fields{{
 }};
 inline constexpr std::array<double,4> target_options{{-18,-16,-14,-12}};
 inline constexpr std::array<double,5> monitor_options{{-24,-18,-12,-6,0}};
-inline constexpr const char* windows_info=R"AM({"schema":1,"version":"0.11.21","platform":"windows","features":{"bar":24,"preview":5,"waveform":10,"drop":1,"search":1,"windows_files":1,"quiet_render":1,"transport":1,"analysis":3}})AM";
-inline constexpr const char* macos_info=R"AM({"schema":1,"version":"0.11.21","platform":"macos","features":{"bar":24,"preview":5,"waveform":10,"drop":1,"search":1,"transport":1,"analysis":3}})AM";
+inline constexpr const char* windows_info=R"AM({"schema":1,"version":"0.11.22","platform":"windows","features":{"bar":27,"preview":5,"waveform":10,"drop":1,"search":1,"windows_files":1,"quiet_render":1,"transport":1,"analysis":3}})AM";
+inline constexpr const char* macos_info=R"AM({"schema":1,"version":"0.11.22","platform":"macos","features":{"bar":27,"preview":5,"waveform":10,"drop":1,"search":1,"transport":1,"analysis":3}})AM";
 inline const char* helper_info() {
 #ifdef _WIN32
   return windows_info;
@@ -177,6 +196,14 @@ template<class Value> bool valid_bar_state(const Value& state) {
       last=channel;
     }
   }
+  const auto manager=state.child("manager");
+  if(manager.kind()!=Kind::missing) {
+    if(!valid_fields(manager,manager_fields))return false;
+    const double total=manager.child("total_count").number(),active=manager.child("active_count").number();
+    if(std::floor(total)!=total || total<0 || total>max_presets || std::floor(active)!=active || active<0 || active>total)return false;
+    const auto items=manager.child("items");if(items.size()>manager_page_size || items.size()>total)return false;
+    for(std::size_t i=0;i<items.size();++i)if(!valid_fields(items.at(i),manager_item_fields))return false;
+  }
   const auto settings=state.child("settings");
   if(settings.kind()!=Kind::missing) {
     if(!valid_fields(settings,settings_fields))return false;
@@ -192,7 +219,7 @@ template<class Value> bool valid_bar_state(const Value& state) {
     if(!valid_fields(editor,editor_fields) || !valid_fields(editor.child("values"),editor_value_fields))return false;
     const double focus=editor.child("focus").number(),page=editor.child("page").number();
     if(std::floor(focus)!=focus || focus<0 || focus>9007199254740991.0 || std::floor(page)!=page || page< -1 || page>4)return false;
-    const auto presets=editor.child("presets");if(presets.size()<1 || presets.size()>max_macros+1)return false;
+    const auto presets=editor.child("presets");if(presets.size()<1 || presets.size()>max_presets+1)return false;
     for(std::size_t i=0;i<presets.size();++i)if(!valid_fields(presets.at(i),macro_fields))return false;
   }
   const auto search=state.child("search");

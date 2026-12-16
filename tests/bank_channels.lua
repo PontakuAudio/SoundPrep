@@ -49,16 +49,37 @@ local r={EnumProjects=function()return project end,ValidatePtr=function()return 
       end
     end
   end}
-local bank=Bank.new(r,project,'/fixture',{macros={},settings={monitor_gain_db=-6,keep_fx_running=true}},'channels')
+local function preset(id,active)
+  return {id=id,name=id,active=active,fx_chain=id..'.RfxChain',output_gain_db=-3}
+end
+local first_preset,second_preset=preset('first',nil),preset('second',false)
+local load=Bank.load
+local function load_fx(self,t,path)
+  assert(t.I_NCHAN==2)
+  t.fx={guid=path,parameter=.73};self.loads=self.loads+1;self.routing_dirty=true
+end
+Bank.load=load_fx
+local bank=Bank.new(r,project,'/fixture',{macros={first_preset,second_preset},settings={monitor_gain_db=-6,keep_fx_running=true}},'channels')
+Bank.load=load;bank.load=load_fx
+assert(bank.chosen==bank.raw and bank.loads==1 and #bank.tracks==3 and not bank.macros.second)
+assert(bank.macros.first.fx.guid=='/fixture/first.RfxChain' and bank.macros.first.I_FXEN==1)
 assert(bank.channels==2 and bank.input.I_NCHAN==2 and bank.raw.I_NCHAN==2)
 assert(bank.input.sends[1].I_SRCCHAN==0 and bank.input.sends[1].I_DSTCHAN==0)
 assert(send_reads==0,'Default stereo initialization requires a channel route scan')
-bank.load=function(self,t)t.fx={guid='fx-'..tostring(t),parameter=.73};self.loads=self.loads+1 end
 local function add(id)
-  bank:add_macro{id=id,name=id,fx_chain=id..'.RfxChain',output_gain_db=-3}
+  bank:add_macro(preset(id,true))
   return bank.macros[id]
 end
-local first,second=add('first'),add('second')
+bank:activate('first',-3);bank:set_channels(6,true)
+local app=setmetatable({bank=bank,definition=bank.definition,selected_id='first',
+  effective=function()return first_preset end,save=function()end},require('am.app'))
+assert(app:set_macro_active('second',true))
+local first,second=bank.macros.first,bank.macros.second
+assert(second.I_NCHAN==6 and bank.input.sends[3].I_SRCCHAN==3<<10 and second.I_FXEN==0)
+assert(bank.chosen==first and first.B_MAINSEND==1 and second.B_MAINSEND==0 and not bank.routing_dirty)
+bank:activate('second',-3)
+assert(bank.chosen==second and second.B_MAINSEND==1 and second.I_FXEN==0 and not bank.routing_dirty)
+bank:set_channels(2,false)
 bank:activate('first',-3)
 local retained_fx,retained_gain,retained_loads=first.fx,first.D_VOL,bank.loads
 local original_chunks=chunks

@@ -108,7 +108,10 @@
   self.actions[@"swap"].enabled=enabled && [state[@"can_swap"] boolValue];
   self.actions[@"all"].state=[state[@"all"] boolValue]?NSControlStateValueOn:NSControlStateValueOff;
   self.actions[@"play"].title=[state[@"playing"] boolValue]?@"Stop":@"Play";
-  if(!self.popover.shown)[self.popover showRelativeToRect:anchor.bounds ofView:anchor preferredEdge:NSMaxYEdge];
+  if(!self.popover.shown){
+    [self.popover showRelativeToRect:anchor.bounds ofView:anchor preferredEdge:NSMaxYEdge];
+    [self.view.window makeKeyWindow]; // Inactive windows desaturate toggle accents to grey.
+  }
 }
 - (void)detach{self.suppressClose=YES;[self.popover close];self.popover.contentViewController=nil;}
 @end

@@ -1,6 +1,7 @@
 // macOS child view inside Media Explorer. REAPER keeps ownership of its browser.
 // Cocoa handles drawing, menus and accessibility; Lua owns all audition state.
 #import <Cocoa/Cocoa.h>
+#import <QuartzCore/CATransaction.h>
 namespace amoverlay { void registerPanel(NSWindow *window); }
 #include <algorithm>
 #include <deque>
@@ -11,6 +12,12 @@ namespace amoverlay { void registerPanel(NSWindow *window); }
 #include "platform.h"
 #import "channel_panel.h"
 #import "settings_panel.h"
+
+static void flushPresetPaint(NSWindow *window) {
+  [window displayIfNeeded];
+  [CATransaction flush];
+}
+
 #import "editor_panel.h"
 
 // Render Unicode with Cocoa rather than SWELL's low-contrast glyph cache.
@@ -254,6 +261,177 @@ static void enqueue(NSString *value) {
   events.emplace_back(value.UTF8String ?: "");
 }
 
+static BOOL presetIsActive(NSDictionary *preset) {
+  return [preset[@"id"] isEqual:@"raw"] || !preset[@"active"] || [preset[@"active"] boolValue];
+}
+
+static void setPresetTitleActive(NSButton *button, BOOL active) {
+  NSMutableAttributedString *title=[button.attributedTitle mutableCopy];
+  NSRange range=NSMakeRange(0,title.length);
+  if (active) [title removeAttribute:NSForegroundColorAttributeName range:range];
+  else [title addAttribute:NSForegroundColorAttributeName value:NSColor.secondaryLabelColor range:range];
+  button.attributedTitle=title;
+}
+
+static void setManagerRowActive(NSButton *button, BOOL active) {
+  // A push-on/push-off regular-square button fills with the accent colour when
+  // on and swallows its label, so the rows are momentary and styled by hand:
+  // accent fill with a white label for active, plain and dimmed for inactive.
+  NSMutableAttributedString *title=[button.attributedTitle mutableCopy];
+  NSRange range=NSMakeRange(0,title.length);
+  [title addAttribute:NSForegroundColorAttributeName value:active?NSColor.whiteColor:NSColor.secondaryLabelColor range:range];
+  button.attributedTitle=title;
+  button.bezelColor=active?NSColor.controlAccentColor:nil;
+  button.state=active?NSControlStateValueOn:NSControlStateValueOff;
+}
+
+static constexpr CGFloat managerWidth=340, managerInset=12, managerRowTop=56, managerRowHeight=30;
+
+@interface AMPresetManagerPanel : NSViewController <NSPopoverDelegate>
+@property(nonatomic, strong) NSPopover *popover;
+@property(nonatomic, strong) NSTextField *countLabel,*notice,*page;
+@property(nonatomic, strong) NSArray<NSButton *> *rows;
+@property(nonatomic, strong) NSButton *previous,*next,*done;
+@property(nonatomic) NSUInteger activeCount;
+@property(nonatomic) BOOL suppressClose;
+@property(nonatomic) void(*send)(NSString *);
+- (instancetype)initWithSender:(void(*)(NSString *))sender;
+- (void)update:(NSDictionary *)state anchor:(NSView *)anchor paused:(BOOL)paused;
+- (void)detach;
+@end
+
+@implementation AMPresetManagerPanel
+- (instancetype)initWithSender:(void(*)(NSString *))sender {
+  if ((self=[super init])) self.send=sender;
+  return self;
+}
+- (NSTextField *)label:(NSRect)frame {
+  NSTextField *label=[NSTextField labelWithString:@""];
+  label.frame=frame; label.font=[NSFont systemFontOfSize:11];
+  label.lineBreakMode=NSLineBreakByTruncatingTail;
+  [self.view addSubview:label]; return label;
+}
+- (NSButton *)button:(NSString *)title action:(SEL)action frame:(NSRect)frame {
+  NSButton *button=[NSButton buttonWithTitle:title target:self action:action];
+  button.frame=frame; button.bezelStyle=NSBezelStyleRounded; button.font=[NSFont systemFontOfSize:11];
+  button.cell.lineBreakMode=NSLineBreakByTruncatingTail;
+  [self.view addSubview:button]; return button;
+}
+- (void)create {
+  CGFloat innerWidth=managerWidth-2*managerInset;
+  self.view=[[AMChannelContent alloc]initWithFrame:NSMakeRect(0,0,managerWidth,100)];
+  self.view.accessibilityLabel=@"Preset Manager";
+  self.countLabel=[self label:NSMakeRect(managerInset,10,innerWidth,18)];
+  self.notice=[self label:NSMakeRect(managerInset,32,innerWidth,18)];
+  NSMutableArray<NSButton *> *rows=[NSMutableArray array];
+  for (int i=0;i<amcontract::manager_page_size;++i) {
+    NSButton *row=[self button:@"" action:@selector(toggle:) frame:NSMakeRect(managerInset,managerRowTop+i*managerRowHeight,innerWidth,26)];
+    row.bezelStyle=NSBezelStyleRegularSquare; row.buttonType=NSButtonTypeMomentaryPushIn;
+    [rows addObject:row];
+  }
+  self.rows=rows;
+  self.previous=[self button:@"Prev" action:@selector(changePage:) frame:NSZeroRect]; self.previous.identifier=@"prev";
+  self.page=[self label:NSZeroRect]; self.page.alignment=NSTextAlignmentCenter;
+  self.next=[self button:@"Next" action:@selector(changePage:) frame:NSZeroRect]; self.next.identifier=@"next";
+  self.done=[self button:@"Done" action:@selector(done:) frame:NSZeroRect];
+  self.popover=[NSPopover new]; self.popover.contentViewController=self;
+  self.popover.behavior=NSPopoverBehaviorTransient; self.popover.animates=NO; self.popover.delegate=self;
+}
+- (void)event:(NSDictionary *)event {
+  NSData *data=[NSJSONSerialization dataWithJSONObject:event options:0 error:nil];
+  self.send([@"manager@" stringByAppendingString:[[NSString alloc]initWithData:data encoding:NSUTF8StringEncoding]]);
+}
+- (void)toggle:(NSButton *)sender {
+  if (!self.popover.shown) return;
+  // The momentary button's bezel keeps its active style throughout click tracking.
+  BOOL active=sender.bezelColor!=nil;
+  if (active || self.activeCount<amcontract::max_macros) {
+    setManagerRowActive(sender,!active);
+    self.notice.stringValue=[NSString stringWithFormat:@"%@ %@…",active?@"Unloading":@"Loading",sender.title];
+    self.notice.toolTip=self.notice.stringValue;
+    flushPresetPaint(sender.window);
+  } else sender.state=NSControlStateValueOff;
+  [self event:@{@"op":@"toggle",@"id":sender.identifier}];
+}
+- (void)changePage:(NSButton *)sender { [self event:@{@"op":@"page",@"value":sender.identifier}]; }
+- (void)done:(NSButton *)sender { [self.popover performClose:sender]; }
+- (void)popoverDidClose:(NSNotification *)note {
+  (void)note;
+  if (!self.suppressClose) [self event:@{@"op":@"close"}];
+}
+- (void)hide {
+  self.suppressClose=YES; [self.popover close]; self.suppressClose=NO;
+}
+- (void)update:(NSDictionary *)state anchor:(NSView *)anchor paused:(BOOL)paused {
+  if (![state[@"open"] boolValue] || paused || !anchor.window || anchor.hiddenOrHasHiddenAncestor) {
+    [self hide]; return;
+  }
+  if (!self.popover) [self create];
+  self.activeCount=[state[@"active_count"] unsignedIntegerValue];
+  self.countLabel.stringValue=[NSString stringWithFormat:@"Active: %lu / %zu",(unsigned long)self.activeCount,amcontract::max_macros];
+  self.notice.stringValue=state[@"notice"]; self.notice.toolTip=self.notice.stringValue;
+  self.page.stringValue=state[@"page"];
+  self.previous.enabled=[state[@"previous"] boolValue]; self.next.enabled=[state[@"next"] boolValue];
+  NSArray *items=state[@"items"];
+  for (NSUInteger i=0;i<self.rows.count;++i) {
+    NSButton *row=self.rows[i]; row.hidden=i>=items.count;
+    if (row.hidden) continue;
+    NSDictionary *item=items[i]; BOOL active=[item[@"active"] boolValue];
+    row.identifier=item[@"id"]; row.title=item[@"label"];
+    row.toolTip=row.title; row.accessibilityLabel=row.title;
+    setManagerRowActive(row,active);
+  }
+  CGFloat footer=managerRowTop+items.count*managerRowHeight+6;
+  self.previous.frame=NSMakeRect(managerInset,footer,62,26);
+  self.page.frame=NSMakeRect(78,footer+5,106,18);
+  self.next.frame=NSMakeRect(188,footer,62,26);
+  self.done.frame=NSMakeRect(managerWidth-managerInset-64,footer,64,26);
+  NSSize size=NSMakeSize(managerWidth,footer+38);
+  if (!NSEqualSizes(self.popover.contentSize,size)) self.popover.contentSize=size;
+  if (!self.popover.shown) {
+    [self.popover showRelativeToRect:anchor.bounds ofView:anchor preferredEdge:NSMaxYEdge];
+    // A popover shown from the editor does not become key by itself, and
+    // macOS desaturates the accent colour in inactive windows: active rows
+    // would open as white text on grey until the first click.
+    [self.view.window makeKeyWindow];
+  }
+}
+- (void)detach {
+  [self hide]; self.popover.contentViewController=nil;
+}
+@end
+
+@interface AMBarEditorPanel : AMEditorPanel
+@property(nonatomic, strong) NSButton *barButtons;
+@end
+
+@implementation AMBarEditorPanel
+- (void)create:(NSView *)anchor {
+  [super create:anchor];
+  NSRect frame=NSOffsetRect(self.fx.frame,NSWidth(self.fx.frame)+10,0);
+  frame.size.width=110;
+  self.barButtons=[self button:@"Show on bar…" op:@"manager" parent:self.fx.superview frame:frame];
+  self.barButtons.toolTip=@"Choose which presets are active and appear as buttons on the bar.";
+}
+- (void)layoutPresets {
+  [super layoutPresets];
+  NSArray *choices=self.state[@"presets"];
+  for (NSUInteger i=0;i<choices.count;i++) setPresetTitleActive(self.presets[i],presetIsActive(choices[i]));
+}
+- (void)update:(NSDictionary *)state anchor:(NSView *)anchor paused:(BOOL)paused {
+  [super update:state anchor:anchor paused:paused];
+  if (!self.window || ![state[@"open"] boolValue]) return;
+  self.barButtons.enabled=!paused;
+  NSArray *choices=state[@"presets"];
+  // Raw occupies one selector in addition to the user presets.
+  BOOL hasRoom=choices.count<amcontract::max_presets+1;
+  for (NSButton *button in self.actions) {
+    if ([button.identifier isEqual:@"new"]) button.enabled=hasRoom && !paused;
+    else if ([button.identifier isEqual:@"duplicate"]) button.enabled=hasRoom && self.fx.enabled;
+  }
+}
+@end
+
 @interface AMAuditionBar : NSView
 @property(nonatomic, weak) NSView *list;
 @property(nonatomic, weak) NSView *host;
@@ -266,6 +444,7 @@ static void enqueue(NSString *value) {
 @property(nonatomic, strong) NSArray<NSControl *> *controls;
 @property(nonatomic, strong) NSArray<NSButton *> *presets;
 @property(nonatomic, strong) NSButton *raw;
+@property(nonatomic, weak) NSButton *selectedPreset;
 @property(nonatomic, strong) NSButton *normalize;
 @property(nonatomic, strong) NSButton *downmix;
 @property(nonatomic, strong) NSButton *ambisonics;
@@ -274,8 +453,9 @@ static void enqueue(NSString *value) {
 @property(nonatomic, strong) NSTextField *status;
 @property(nonatomic, strong) NSDictionary *state;
 @property(nonatomic, strong) AMChannelPanel *channelPanel;
+@property(nonatomic, strong) AMPresetManagerPanel *managerPanel;
 @property(nonatomic, strong) AMSettingsPanel *settingsPanel;
-@property(nonatomic, strong) AMEditorPanel *editorPanel;
+@property(nonatomic, strong) AMBarEditorPanel *editorPanel;
 @property(nonatomic, weak) NSView *returnFocus;
 @property(nonatomic) NSRange returnSelection;
 @property(nonatomic) BOOL returnHasSelection;
@@ -330,8 +510,9 @@ static void enqueue(NSString *value) {
   }
   self.presets=presets;
   self.channelPanel=[[AMChannelPanel alloc]initWithSender:enqueue];
+  self.managerPanel=[[AMPresetManagerPanel alloc]initWithSender:enqueue];
   self.settingsPanel=[[AMSettingsPanel alloc]initWithSender:enqueue];
-  self.editorPanel=[[AMEditorPanel alloc]initWithSender:enqueue];
+  self.editorPanel=[[AMBarEditorPanel alloc]initWithSender:enqueue];
   self.status=[NSTextField labelWithString:@""]; self.status.font=[NSFont systemFontOfSize:10];
   self.status.textColor=[NSColor secondaryLabelColor]; self.status.lineBreakMode=NSLineBreakByTruncatingTail;
   [self addSubview:self.status]; [host addSubview:self];
@@ -448,6 +629,15 @@ static void enqueue(NSString *value) {
 - (void)pressed:(NSButton *)sender {
   [self rememberFocus]; // Accessibility actions need not generate mouse events.
   if (self.paused && ![sender.identifier isEqualToString:@"quit"]) return;
+  if (sender==self.raw || [sender.identifier hasPrefix:@"macro:"]) {
+    if (sender!=self.selectedPreset) {
+      self.selectedPreset.state=NSControlStateValueOff; self.selectedPreset=sender;
+      self.status.stringValue=sender==self.raw?(self.state[@"status"] ?: @""):[NSString stringWithFormat:@"Loading %@…",sender.toolTip];
+      self.status.toolTip=self.status.stringValue;
+    }
+    sender.state=NSControlStateValueOn;
+    flushPresetPaint(sender.window);
+  }
   enqueue(sender.identifier); [self focusBrowser];
 }
 - (void)picked:(NSPopUpButton *)sender {
@@ -486,11 +676,14 @@ static void enqueue(NSString *value) {
   }
   if (![previous[@"macros"] isEqual:macros] || [previous[@"multichannel"] boolValue]!=[state[@"multichannel"] boolValue] ||
       [previous[@"ambisonics_available"] boolValue]!=[state[@"ambisonics_available"] boolValue]) [self reflow];
+  self.selectedPreset=[state[@"active"] isEqual:@"raw"]?self.raw:nil;
   for (NSUInteger i=0;i<macros.count;i++) {
     NSButton *b=self.presets[i]; b.enabled=!self.paused;
-    b.state=[state[@"active"] isEqual:macros[i][@"id"]] ? NSControlStateValueOn : NSControlStateValueOff;
+    BOOL selected=[state[@"active"] isEqual:macros[i][@"id"]];
+    b.state=selected?NSControlStateValueOn:NSControlStateValueOff;
+    if (selected) self.selectedPreset=b;
   }
-  self.raw.state=[state[@"active"] isEqual:@"raw"] ? NSControlStateValueOn : NSControlStateValueOff;
+  self.raw.state=self.raw==self.selectedPreset?NSControlStateValueOn:NSControlStateValueOff;
   self.normalize.state=[state[@"normalize"] boolValue] ? NSControlStateValueOn : NSControlStateValueOff;
   self.downmix.state=[state[@"downmix"] boolValue] ? NSControlStateValueOn : NSControlStateValueOff;
   self.ambisonics.state=[state[@"ambisonics"] boolValue] ? NSControlStateValueOn : NSControlStateValueOff;
@@ -527,10 +720,11 @@ static void enqueue(NSString *value) {
   [self.channelPanel update:state[@"channels"] anchor:channelAnchor paused:self.paused];
   [self.settingsPanel update:state[@"settings"] anchor:self.controls[amcontract::edit] paused:self.paused];
   [self.editorPanel update:state[@"editor"] anchor:self.controls[amcontract::edit] paused:self.paused];
+  [self.managerPanel update:state[@"manager"] anchor:self.controls[amcontract::edit] paused:self.paused];
   if([previous[@"channels"][@"open"] boolValue] && ![state[@"channels"][@"open"] boolValue] && self.window.isKeyWindow)[self focusBrowser];
 }
 - (void)restore {
-  self.restoring=YES;[self.channelPanel detach];[self.settingsPanel detach];[self.editorPanel detach];
+  self.restoring=YES;[self.channelPanel detach];[self.managerPanel detach];[self.settingsPanel detach];[self.editorPanel detach];
   if (self.mouseMonitor) { [NSEvent removeMonitor:self.mouseMonitor]; self.mouseMonitor=nil; }
   [[NSNotificationCenter defaultCenter] removeObserver:self];
   NSView *list=self.list;
@@ -586,7 +780,7 @@ extern "C" const char *AMBarGeometry() {
     NSDictionary *v=@{@"attached":@(bar.superview==bar.list.superview),@"hidden":@(bar.hidden),
       @"width":@(s.size.width),@"height":@(s.size.height),@"base_height":@(b.size.height),@"list_height":@(f.size.height),
       @"downmix_visible":@(!bar.hidden && !bar.downmix.hidden),@"downmix":@(bar.downmix.state==NSControlStateValueOn),
-      @"same_window":@(bar.window==bar.list.window),@"microphones_open":@(bar.channelPanel.popover.shown),@"settings_open":@(bar.settingsPanel.window.visible),@"editor_open":@(bar.editorPanel.window.visible),@"control_count":@(bar.controls.count+[bar.state[@"macros"] count])};
+      @"same_window":@(bar.window==bar.list.window),@"microphones_open":@(bar.channelPanel.popover.shown),@"manager_open":@(bar.managerPanel.popover.shown),@"settings_open":@(bar.settingsPanel.window.visible),@"editor_open":@(bar.editorPanel.window.visible),@"control_count":@(bar.controls.count+[bar.state[@"macros"] count])};
     NSData *d=[NSJSONSerialization dataWithJSONObject:v options:0 error:nil];
     result=[[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding].UTF8String; return result.c_str();
   }

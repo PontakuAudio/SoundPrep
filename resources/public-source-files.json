@@ -61,6 +61,7 @@
     "lib/am/insert.lua",
     "lib/am/json.lua",
     "lib/am/loudness.lua",
+    "lib/am/manager_panel.lua",
     "lib/am/media_explorer.lua",
     "lib/am/model.lua",
     "lib/am/native.lua",
@@ -111,6 +112,7 @@
     "native/wave.cpp",
     "native/windows/bar.cpp",
     "native/windows/channel_panel.h",
+    "native/windows/manager_panel.h",
     "native/windows/common.h",
     "native/windows/drop.cpp",
     "native/windows/quiet_render.h",
@@ -267,6 +269,7 @@
     "native/windows/settings_panel.h",
     "tests/editor_panel.lua",
     "tests/native-editor-state.json",
+    "tests/native-manager-state.json",
     "tests/settings_panel.lua",
     "tests/native-settings-state.json",
     "docs/preset-tools.md",
@@ -282,6 +285,6 @@
     "docs/license.md",
     "lib/am/setup.lua",
     "tests/setup.lua",
-    "docs/releases/0.11.21.md"
+    "docs/releases/0.11.22.md"
   ]
 }

@@ -70,7 +70,7 @@ function M.new(r,project,root,bank,session)
     self.input=self:add_track('SoundPrep • Preview input',0)
     r.SetMediaTrackInfo_Value(self.input,'B_MAINSEND',0)
     self.raw=self:add_track('SoundPrep • Raw',bank.settings.monitor_gain_db);self:send(self.raw)
-    for _,m in ipairs(bank.macros)do self:add_macro(m)end
+    for _,m in ipairs(bank.macros)do if m.active~=false then self:add_macro(m)end end
     self:activate(nil)
   end,debug.traceback)
   if not ok then self:close();error(err)end
@@ -183,16 +183,34 @@ function M:add_macro(m)
   assert(not self.macros[m.id],'Duplicate runtime macro')
   -- Load at the normal stereo width before widening for the current source,
   -- so plugin-created channel requirements remain distinct from preview width.
-  local t=self:add_track('SoundPrep • '..m.name,m.output_gain_db+self.definition.settings.monitor_gain_db,2)
-  local ok,err=pcall(self.load,self,t,self.root..'/'..m.fx_chain)
-  if not ok then self.r.DeleteTrack(t);forget_track(self,t);error(err)end
-  self.macros[m.id]=t;self:send(t)
-  self.r.SetMediaTrackInfo_Value(t,'D_VOL',U.gain(m.output_gain_db+self.definition.settings.monitor_gain_db))
-  self.r.SetMediaTrackInfo_Value(t,'I_FXEN',not self.fx_bypassed and self.definition.settings.keep_fx_running and 1 or 0)
+  local index=#self.tracks+1
+  local ok,err=pcall(function()
+    local gain=m.output_gain_db+self.definition.settings.monitor_gain_db
+    local t=self:add_track('SoundPrep • '..m.name,gain,2)
+    self:load(t,self.root..'/'..m.fx_chain)
+    self:send(t)
+    self.r.SetMediaTrackInfo_Value(t,'D_VOL',U.gain(gain))
+    self.r.SetMediaTrackInfo_Value(t,'I_FXEN',not self.fx_bypassed and self.definition.settings.keep_fx_running and 1 or 0)
+    self.macros[m.id]=t
+  end)
+  if not ok then
+    local t=self.tracks[index]
+    if t then self.r.DeleteTrack(t);forget_track(self,t)end
+    error(err,0)
+  end
+end
+function M:ensure_macro(m)
+  if self.macros[m.id]then
+    assert(self:valid(self.macros[m.id]),'Preview track was removed')
+    return false
+  end
+  self:add_macro(m)
+  return true
 end
 function M:activate(id,gain_db)
   assert(self:valid(self.input),'Preview tracks were removed')
-  local r=self.r;local chosen=id and self.macros[id] or self.raw
+  local r=self.r;local chosen=self.raw
+  if id then chosen=self.macros[id]end
   assert(self:valid(chosen),'Macro is not loaded')
   self:live_pdc(chosen)
   local keep=self.definition.settings.keep_fx_running and not self.fx_bypassed
@@ -315,6 +333,15 @@ function M:save(m)
   local path=self.root..'/'..m.fx_chain;local text=C.portable(self:chain(m.id))
   if U.read(path)==text then return true end
   return U.write(path,text)
+end
+-- Save while the old route is intact. The caller can then change selection
+-- or persist bar membership before committing the unload with remove().
+function M:prepare_unload(m)
+  local t=self.macros[m.id]
+  if self:valid(t)then
+    assert(not (self.preserve and self.preserve[t]),'Manual FX recovery is required')
+    assert(self:save(m))
+  end
 end
 function M:edit(id)
   local t=assert(self.macros[id],'Select a macro before editing FX')

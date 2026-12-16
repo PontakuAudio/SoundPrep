@@ -23,12 +23,12 @@ clang++ -std=c++17 -Wall -Wextra -Werror -O2 -ffp-contract=off native/test_analy
 build/test_analysis
 clang++ -std=c++17 -Wall -Wextra -Werror -O2 -fobjc-arc native/test_search.mm -framework Cocoa -o build/test_search
 build/test_search
-clang++ -std=c++17 -Wall -Wextra -Werror -O2 -fobjc-arc native/test_bar.mm -framework Cocoa -o build/test_bar
+clang++ -std=c++17 -Wall -Wextra -Werror -O2 -fobjc-arc native/test_bar.mm -framework Cocoa -framework QuartzCore -o build/test_bar
 build/test_bar
 clang++ -std=c++17 -Wall -Wextra -Werror -O2 -ffp-contract=off -dynamiclib -fvisibility=hidden \
   -Wl,-exported_symbol,_ReaperPluginEntry \
   -arch arm64 -arch x86_64 -mmacosx-version-min=11.0 -DAM_EMBEDDED_BAR \
-  -fobjc-arc native/transport.cpp native/bar.mm native/drop.mm native/prepare.mm native/preview.cpp native/wave.cpp native/cursor.cpp native/search.mm native/analysis.cpp native/zwicker.cpp native/lufs_meter.cpp -framework Cocoa \
+  -fobjc-arc native/transport.cpp native/bar.mm native/drop.mm native/prepare.mm native/preview.cpp native/wave.cpp native/cursor.cpp native/search.mm native/analysis.cpp native/zwicker.cpp native/lufs_meter.cpp -framework Cocoa -framework QuartzCore \
   -o build/reaper_audition_macro.dylib
 # Preserve the exported REAPER entry point; omit local/debug symbols from releases.
 strip -S -x build/reaper_audition_macro.dylib

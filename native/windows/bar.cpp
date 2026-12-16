@@ -78,6 +78,9 @@ LRESULT CALLBACK darkPushToggleProc(HWND w,UINT m,WPARAM p,LPARAM l,UINT_PTR id,
 void preparePushToggle(HWND control){
   SetWindowSubclass(control,darkPushToggleProc,1,BST_UNCHECKED);
 }
+void flushPresetPaint(HWND window){
+  RedrawWindow(window,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
+}
 void themeComboDropdown(HWND combo){
   const wchar_t* name=effectiveDarkMode()?L"DarkMode_Explorer":nullptr;
   if(name)SetWindowTheme(combo,name,nullptr);
@@ -167,8 +170,9 @@ bool drawPushToggle(const DRAWITEMSTRUCT* item){
   }else DrawFrameControl(dc,&face,DFC_BUTTON,DFCS_BUTTONPUSH|(pressed?DFCS_PUSHED:0)|(disabled?DFCS_INACTIVE:0));
 
   if(auto font=SendMessageW(button,WM_GETFONT,0,0))SelectObject(dc,reinterpret_cast<HFONT>(font));
-  const COLORREF text=dark?(disabled?RGB(0x9E,0x9E,0x9E):RGB(0xF2,0xF2,0xF2))
-                          :GetSysColor(disabled?COLOR_GRAYTEXT:COLOR_BTNTEXT);
+  const bool dimText=disabled || GetPropW(button,L"AMInactive")!=nullptr;
+  const COLORREF text=dark?(dimText?RGB(0x9E,0x9E,0x9E):RGB(0xF2,0xF2,0xF2))
+                          :GetSysColor(dimText?COLOR_GRAYTEXT:COLOR_BTNTEXT);
   SetBkMode(dc,TRANSPARENT);SetTextColor(dc,text);
   const auto label=amwin::text(button);
   RECT textRect=item->rcItem;
@@ -300,6 +304,7 @@ bool measureCombo(HWND parent,MEASUREITEMSTRUCT* item){
 }
 // Panel implementations share this namespace; include their dependencies above.
 #include "channel_panel.h"
+#include "manager_panel.h"
 #include "settings_panel.h"
 #include "editor_panel.h"
 constexpr UINT_PTR barHook=0x414d4241,focusHook=0x414d4246;
@@ -312,8 +317,12 @@ struct Bar {
   std::array<std::wstring,amcontract::control_count> controlTips{};HWND tips=nullptr;
   std::vector<std::string> macroIds,targetIds,monitorIds;std::vector<std::wstring> presetLabels;
   int targetComboWidth=0,monitorComboWidth=0;
-  ChannelPanel channels;SettingsPanel settings;EditorPanel editor;
+  ChannelPanel channels;ManagerPanel manager;SettingsPanel settings;EditorPanel editor;
   ~Bar(){detach();}
+  bool insidePanel(HWND w) const {
+    return amwin::inside(channels.window,w) || amwin::inside(manager.window,w) ||
+      amwin::inside(settings.window,w) || amwin::inside(editor.window,w);
+  }
   void remember(){
     HWND current=GetFocus();if(!amwin::inside(parent,current) || amwin::inside(window,current))return;
     focus=current;wchar_t cls[64]{};GetClassNameW(current,cls,64);hasSelection=_wcsicmp(cls,L"Edit")==0;
@@ -377,7 +386,7 @@ struct Bar {
       SendMessageW(presets[i],WM_SETFONT,reinterpret_cast<WPARAM>(font),TRUE);SetWindowSubclass(presets[i],controlProc,focusHook,reinterpret_cast<DWORD_PTR>(this));
       TOOLINFOW tool{sizeof(tool)};tool.uFlags=TTF_IDISHWND|TTF_SUBCLASS;tool.hwnd=window;tool.uId=reinterpret_cast<UINT_PTR>(presets[i]);tool.lpszText=const_cast<wchar_t*>(L"");SendMessageW(tips,TTM_ADDTOOLW,0,reinterpret_cast<LPARAM>(&tool));
     }
-    status=CreateWindowExW(0,L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_LEFTNOWORDWRAP,0,0,1,1,window,nullptr,instance,nullptr);SendMessageW(status,WM_SETFONT,reinterpret_cast<WPARAM>(font),TRUE);
+    status=CreateWindowExW(0,L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_LEFTNOWORDWRAP|SS_NOPREFIX,0,0,1,1,window,nullptr,instance,nullptr);SendMessageW(status,WM_SETFONT,reinterpret_cast<WPARAM>(font),TRUE);
     if(appliedDark)applyDarkTheme(window,tips);
     if(!SetWindowSubclass(list,listProc,barHook,reinterpret_cast<DWORD_PTR>(this)))return false;
     remember();reflow();return true;
@@ -463,7 +472,7 @@ struct Bar {
       }
     }
     ShowWindow(status,compact?SW_HIDE:SW_SHOWNOACTIVATE);SetWindowPos(status,nullptr,px(6),height-px(18),std::max(0,width-px(12)),px(16),SWP_NOZORDER|SWP_NOACTIVATE);
-    channels.position();adjusting=false;
+    channels.position();manager.position();adjusting=false;
   }
   void fill(int index,const std::vector<std::pair<std::string,std::string>>& values,const std::string& selected,std::vector<std::string>& ids){
     HWND combo=controls[index];
@@ -524,11 +533,24 @@ struct Bar {
     channels.update(next.value("channels",Json::object()),paused,channelAnchor,font);
     settings.update(next.value("settings",Json::object()),paused,controls[amcontract::edit]);
     editor.update(next.value("editor",Json::object()),paused,controls[amcontract::edit]);
+    manager.update(next.value("manager",Json::object()),paused,controls[amcontract::edit],font);
     if(channelWasOpen && !channels.window)restoreFocus();
 
   }
   void command(int id,int code){
-    if(id>=200 && id<200+static_cast<int>(amcontract::max_macros)){if(!paused && code==BN_CLICKED && id-200<static_cast<int>(macroIds.size())){enqueue("macro:"+macroIds[id-200]);restoreFocus();}return;}
+    const bool raw=id==100+amcontract::raw;
+    if(raw || (id>=200 && id<200+static_cast<int>(macroIds.size()))){
+      if(paused || code!=BN_CLICKED)return;
+      int index=id-200;HWND selected=raw?controls[amcontract::raw]:presets[index];
+      if(SendMessageW(selected,BM_GETCHECK,0,0)!=BST_CHECKED){
+        SendMessageW(controls[amcontract::raw],BM_SETCHECK,raw?BST_CHECKED:BST_UNCHECKED,0);
+        for(size_t i=0;i<macroIds.size();++i)SendMessageW(presets[i],BM_SETCHECK,presets[i]==selected?BST_CHECKED:BST_UNCHECKED,0);
+        if(raw)amwin::text(status,state.value("status",""));
+        else SetWindowTextW(status,(L"Loading "+presetLabels[index]+L"…").c_str());
+        flushPresetPaint(window);
+      }
+      enqueue(raw?"raw":"macro:"+macroIds[index]);restoreFocus();return;
+    }
     int i=id-100;if(i<0 || i>=amcontract::control_count || (paused && i!=amcontract::quit))return;
     if(code==CBN_DROPDOWN && amcontract::controls[i].kind==amcontract::ControlKind::popup){
       themeComboDropdown(controls[i]);
@@ -547,7 +569,7 @@ struct Bar {
     restoreFocus();
   }
   void detach(){
-    channels.close(false);settings.close(false);editor.close(false);
+    channels.close(false);manager.close(false);settings.close(false);editor.close(false);
     if(IsWindow(list)){RemoveWindowSubclass(list,listProc,barHook);RECT current=amwin::rect(list,parent);if(EqualRect(&current,&applied))SetWindowPos(list,nullptr,base.left,base.top,base.right-base.left,base.bottom-base.top,SWP_NOZORDER|SWP_NOACTIVATE);}
     if(IsWindow(window))DestroyWindow(window);window=list=parent=nullptr;if(font)DeleteObject(font);font=nullptr;
   }
@@ -557,10 +579,10 @@ std::unique_ptr<Bar> bar;
 // ME's own list, search field and waveform retain their normal shortcuts.
 struct Accelerator {int(*translate)(MSG*,Accelerator*);bool local;void* user;};
 int keyboard(MSG* message,Accelerator*){
-  return message && bar && (amwin::inside(bar->channels.window,message->hwnd) || amwin::inside(bar->settings.window,message->hwnd) || amwin::inside(bar->editor.window,message->hwnd))?-1:0;
+  return message && bar && bar->insidePanel(message->hwnd)?-1:0;
 }
 int hwndInfo(HWND window,INT_PTR kind){
-  if(kind!=0 || !bar || !(amwin::inside(bar->channels.window,window) || amwin::inside(bar->settings.window,window) || amwin::inside(bar->editor.window,window)))return 0;
+  if(kind!=0 || !bar || !bar->insidePanel(window))return 0;
   wchar_t cls[32]{};GetClassNameW(window,cls,32);return _wcsicmp(cls,L"Edit")==0?1:-1;
 }
 Accelerator accelerator{keyboard,true,nullptr};
@@ -595,6 +617,6 @@ extern "C" void AMBarDetach(){bar.reset();events.clear();}
 extern "C" const char* AMBarGeometry(){
   static std::string result;result="{}";
   if(bar && IsWindow(bar->list)){RECT actual=amwin::rect(bar->list,bar->parent);result=Json{{"attached",true},{"same_window",GetParent(bar->window)==GetParent(bar->list)},{"hidden",bar->hidden},{"height",bar->height},{"width",bar->base.right-bar->base.left},{"base_height",bar->base.bottom-bar->base.top},{"list_height",actual.bottom-actual.top},
-    {"microphones_open",bar->channels.window!=nullptr},{"settings_open",bar->settings.window!=nullptr},{"editor_open",bar->editor.window!=nullptr},{"downmix_visible",IsWindowVisible(bar->controls[amcontract::downmix])!=FALSE},{"downmix",SendMessageW(bar->controls[amcontract::downmix],BM_GETCHECK,0,0)==BST_CHECKED},
+    {"microphones_open",bar->channels.window!=nullptr},{"manager_open",bar->manager.window!=nullptr},{"settings_open",bar->settings.window!=nullptr},{"editor_open",bar->editor.window!=nullptr},{"downmix_visible",IsWindowVisible(bar->controls[amcontract::downmix])!=FALSE},{"downmix",SendMessageW(bar->controls[amcontract::downmix],BM_GETCHECK,0,0)==BST_CHECKED},
     {"control_count",amcontract::control_count+bar->macroIds.size()}}.dump();}return result.c_str();
 }

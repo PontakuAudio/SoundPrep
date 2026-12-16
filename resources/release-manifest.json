@@ -10,7 +10,7 @@
   ],
   "media_explorer_actions": [],
   "support_files": [
-    "docs/releases/0.11.21.md",
+    "docs/releases/0.11.22.md",
     "SoundPrep - Install actions.lua",
     "SoundPrep - Diagnostics.lua",
     "SoundPrep - Restore native preview.lua",
@@ -51,6 +51,7 @@
     "lib/am/insert.lua",
     "lib/am/json.lua",
     "lib/am/loudness.lua",
+    "lib/am/manager_panel.lua",
     "lib/am/media_explorer.lua",
     "lib/am/model.lua",
     "lib/am/native.lua",

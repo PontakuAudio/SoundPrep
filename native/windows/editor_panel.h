@@ -1,10 +1,10 @@
 // Dependencies are included at file scope in bar.cpp (also required by MSVC).
 struct EditorPanel {
   HWND window=nullptr,tabs=nullptr,presetTips=nullptr,notice=nullptr,source=nullptr,saved=nullptr,measurement=nullptr;
-  HWND save=nullptr,revert=nullptr,fx=nullptr,play=nullptr,replay=nullptr,ab=nullptr;
+  HWND save=nullptr,revert=nullptr,fx=nullptr,barButtons=nullptr,play=nullptr,replay=nullptr,ab=nullptr;
   HFONT font=nullptr;Json state=Json::object();bool paused=false,closing=false,updating=false;int selected=0,scrollOffset=0,presetOffset=0;
-  std::array<HWND,amcontract::max_macros+1> presets{};
-  std::array<std::wstring,amcontract::max_macros+1> presetLabels{};
+  std::array<HWND,amcontract::max_presets+1> presets{};
+  std::array<std::wstring,amcontract::max_presets+1> presetLabels{};
   struct Child{HWND window;int page,x,y,w,h;};std::vector<Child> children;
   std::array<HWND,ameditor::count> controls{},numbers{};std::vector<HWND> actions;
   ~EditorPanel(){close(false);}
@@ -59,6 +59,8 @@ struct EditorPanel {
       TOOLINFOW tip{sizeof(tip)};tip.uFlags=TTF_IDISHWND|TTF_SUBCLASS;tip.hwnd=window;tip.uId=reinterpret_cast<UINT_PTR>(presets[i]);tip.lpszText=const_cast<wchar_t*>(L"");SendMessageW(presetTips,TTM_ADDTOOLW,0,reinterpret_cast<LPARAM>(&tip));
     }
     save=child(L"BUTTON","Save preset",WS_TABSTOP,4001,-1,20,14,110,30);revert=child(L"BUTTON","Revert saved",WS_TABSTOP,4002,-1,136,14,120,30);fx=child(L"BUTTON","Edit FX…",WS_TABSTOP,4003,-1,262,14,96,30);
+    barButtons=child(L"BUTTON","Show on bar…",WS_TABSTOP|BS_PUSHBUTTON,4010,-1,368,14,96,30);
+    {TOOLINFOW tip{sizeof(tip)};tip.uFlags=TTF_IDISHWND|TTF_SUBCLASS;tip.hwnd=window;tip.uId=reinterpret_cast<UINT_PTR>(barButtons);tip.lpszText=const_cast<wchar_t*>(L"Choose which presets are active and appear as buttons on the bar.");SendMessageW(presetTips,TTM_ADDTOOLW,0,reinterpret_cast<LPARAM>(&tip));}
     saved=child(L"STATIC","",SS_NOPREFIX,0,-1,20,52,660,22);source=child(L"STATIC","",SS_NOPREFIX|SS_PATHELLIPSIS,0,-1,20,78,660,24);
     play=child(L"BUTTON","Play",WS_TABSTOP,4004,-1,20,108,90,28);replay=child(L"BUTTON","Replay",WS_TABSTOP,4005,-1,116,108,90,28);ab=child(L"BUTTON","Raw / Processed",WS_TABSTOP,4006,-1,212,108,150,28);
     child(L"BUTTON","Focus ME",WS_TABSTOP,4007,-1,368,108,100,28);
@@ -86,6 +88,18 @@ struct EditorPanel {
     layout();
   }
   void event(Json e){if(paused || updating)return;e["id"]=state.at("id");enqueue("editor@"+e.dump());}
+  void selectPreset(size_t index){
+    const auto& choices=state.at("presets");
+    if(paused || index>=choices.size())return;
+    const auto& preset=choices.at(index);SetFocus(presets[index]);
+    if(SendMessageW(presets[index],BM_GETCHECK,0,0)!=BST_CHECKED){
+      for(size_t i=0;i<choices.size();++i)SendMessageW(presets[i],BM_SETCHECK,i==index?BST_CHECKED:BST_UNCHECKED,0);
+      if(preset.at("id")=="raw")amwin::text(notice,state.at("notice"));
+      else SetWindowTextW(notice,(L"Loading "+presetLabels[index]+L"…").c_str());
+      flushPresetPaint(window);
+    }
+    event({{"op","select"},{"value",preset.at("id")}});
+  }
   void fieldChanged(int i){
     if(updating || closing || paused)return;const auto& s=ameditor::controls[i];HWND w=s.kind==ameditor::number?numbers[i]:controls[i];Json value;
     if(s.kind==ameditor::number){auto text=amwin::text(w);wchar_t* end=nullptr;double n=std::wcstod(text.c_str(),&end);bool parsed=end && end!=text.c_str();while(end && std::iswspace(*end))++end;
@@ -98,17 +112,22 @@ struct EditorPanel {
   void commitFocused(){for(int i=0;i<ameditor::count;++i)if(GetFocus()==numbers[i] || (ameditor::controls[i].kind==ameditor::text && GetFocus()==controls[i]))fieldChanged(i);}
   void update(const Json& next,bool disabled,HWND anchor){
     bool wasOpen=state.value("open",false),focus=state.value("focus",0)!=next.value("focus",0),changed=state.value("id","")!=next.value("id","");Json previous=state;
-    updating=true;if(changed && window)SetFocus(tabs);state=next;paused=disabled;
+    updating=true;if(changed && amwin::inside(window,GetFocus()))SetFocus(tabs);state=next;paused=disabled;
     if(!next.value("open",false)){close(false);updating=false;return;}
     bool created=!window;if(!window && (!wasOpen || focus))create(anchor);if(!window){updating=false;return;}
     bool raw=next.at("id")=="raw",zwicker=next.at("values").at("metric")!="lufs_m_max";
     bool presetsChanged=created || !previous.contains("presets") || previous.at("presets")!=next.at("presets");
     int index=0;for(const auto& p:next.at("presets")){
-      if(presetsChanged){presetLabels[index]=amwin::wide(p.at("label"));SetWindowTextW(presets[index],presetLabels[index].c_str());
+      const bool active=p.at("id")=="raw" || p.value("active",true);
+      const bool selectedPreset=p.at("id")==next.at("id");
+      if(presetsChanged){
+        if(active)RemovePropW(presets[index],L"AMInactive");
+        else SetPropW(presets[index],L"AMInactive",reinterpret_cast<HANDLE>(1));
+        presetLabels[index]=amwin::wide(p.at("label"));SetWindowTextW(presets[index],presetLabels[index].c_str());
         TOOLINFOW tip{sizeof(tip)};tip.hwnd=window;tip.uId=reinterpret_cast<UINT_PTR>(presets[index]);tip.lpszText=presetLabels[index].data();SendMessageW(presetTips,TTM_UPDATETIPTEXTW,0,reinterpret_cast<LPARAM>(&tip));}
-      EnableWindow(presets[index],!paused);SendMessageW(presets[index],BM_SETCHECK,p.at("id")==next.at("id")?BST_CHECKED:BST_UNCHECKED,0);++index;
+      EnableWindow(presets[index],!paused);SendMessageW(presets[index],BM_SETCHECK,selectedPreset?BST_CHECKED:BST_UNCHECKED,0);++index;
     }
-    for(HWND w:{save,revert,play,replay,ab})EnableWindow(w,!paused);EnableWindow(fx,!paused && !raw);
+    for(HWND w:{save,revert,barButtons,play,replay,ab})EnableWindow(w,!paused);EnableWindow(fx,!paused && !raw);
     amwin::text(play,next.at("playing").get<bool>()?"Stop":"Play");amwin::text(saved,next.at("dirty").get<bool>()?"Unsaved changes — auditioning live":"Saved");amwin::text(source,next.at("source"));
     for(int i=0;i<ameditor::count;++i){const auto& s=ameditor::controls[i];bool enabled=!paused && ameditor::enabled(s,raw,zwicker);EnableWindow(controls[i],enabled);const auto& value=next.at("values").at(s.key);
       if(s.kind==ameditor::toggle)SendMessageW(controls[i],BM_SETCHECK,value.get<bool>()?BST_CHECKED:BST_UNCHECKED,0);
@@ -116,7 +135,7 @@ struct EditorPanel {
       else if(s.kind==ameditor::text){if(GetFocus()!=controls[i])amwin::text(controls[i],value);}
       else {EnableWindow(numbers[i],enabled);if(GetFocus()!=numbers[i] && GetCapture()!=controls[i]){double n=value;SendMessageW(controls[i],TBM_SETPOS,TRUE,static_cast<int>(std::round(n*100)));char text[64];std::snprintf(text,sizeof(text),"%.2f",n);amwin::text(numbers[i],text);}}
     }
-    index=0;for(const auto& s:ameditor::actions){bool enabled=!paused && (!s.macroOnly || !raw);if(!strcmp(s.op,"new") || !strcmp(s.op,"duplicate"))enabled=enabled && next.at("presets").size()<10;EnableWindow(actions[index++],enabled);}
+    index=0;for(const auto& s:ameditor::actions){bool enabled=!paused && (!s.macroOnly || !raw);if(!strcmp(s.op,"new") || !strcmp(s.op,"duplicate"))enabled=enabled && next.at("presets").size()<=amcontract::max_presets;EnableWindow(actions[index++],enabled);}
     if(amwin::text(measurement)!=amwin::wide(next.at("measurement")))amwin::text(measurement,next.at("measurement"));
     amwin::text(notice,paused?"Paused — return to the attached project to edit.":next.at("notice").get<std::string>());
     if(!wasOpen || focus){if(next.at("page").get<int>()>=0)selected=ameditor::current_page(next.at("page").get<int>());TabCtrl_SetCurSel(tabs,selected);layout();ShowWindow(window,SW_SHOW);SetForegroundWindow(window);SetFocus(tabs);}
@@ -125,6 +144,7 @@ struct EditorPanel {
   }
   void close(bool notify){
     if(!window || closing)return;if(notify){commitFocused();enqueue("editor:close");}closing=true;
+    for(HWND button:presets)RemovePropW(button,L"AMInactive");
     HWND old=window;window=nullptr;if(presetTips)DestroyWindow(presetTips);presetTips=nullptr;DestroyWindow(old);presets.fill(nullptr);children.clear();controls.fill(nullptr);numbers.fill(nullptr);actions.clear();if(font)DeleteObject(font);font=nullptr;closing=false;
   }
   static LRESULT CALLBACK keyProc(HWND w,UINT m,WPARAM p,LPARAM l,UINT_PTR,DWORD_PTR data){
@@ -154,8 +174,7 @@ struct EditorPanel {
     try{
       if(m==WM_HSCROLL){for(int i=0;i<ameditor::count;++i)if(reinterpret_cast<HWND>(l)==self->controls[i]){const auto& s=ameditor::controls[i];double n=SendMessageW(self->controls[i],TBM_GETPOS,0,0)/100.0;char text[64];std::snprintf(text,sizeof(text),"%.2f",n);amwin::text(self->numbers[i],text);self->event({{"op","set"},{"key",s.key},{"value",n}});return 0;}}
       if(m==WM_COMMAND){int id=LOWORD(p),code=HIWORD(p);if(self->updating)return 0;
-        if(id>=4400 && id<4400+static_cast<int>(self->presets.size()) && code==BN_CLICKED){int index=id-4400;
-          if(!self->paused && index<static_cast<int>(self->state.at("presets").size())){SetFocus(self->presets[index]);self->event({{"op","select"},{"value",self->state.at("presets").at(index).at("id")}});}}
+        if(id>=4400 && id<4400+static_cast<int>(self->presets.size()) && code==BN_CLICKED)self->selectPreset(id-4400);
         else if(id>=4200 && id<4200+ameditor::count && code==EN_KILLFOCUS)self->fieldChanged(id-4200);
         else if(id>=4100 && id<4100+ameditor::count){int i=id-4100;const auto& s=ameditor::controls[i];
           if(s.kind==ameditor::text && code==EN_KILLFOCUS)self->fieldChanged(i);
@@ -163,6 +182,7 @@ struct EditorPanel {
           else if(s.kind==ameditor::choice && code==CBN_DROPDOWN)themeComboDropdown(self->controls[i]);
           else if(s.kind==ameditor::choice && code==CBN_SELCHANGE){int k=static_cast<int>(SendMessageW(self->controls[i],CB_GETCURSEL,0,0));if(k>=0 && k<3)self->event({{"op","set"},{"key",s.key},{"value",ameditor::metrics[k]}});}
         }else if(code==BN_CLICKED){self->commitFocused();if(id==4009)self->close(true);
+          else if(id==4010)self->event({{"op","manager"}});
           else if(id>=4001 && id<=4007){const char* op[]={"save","revert","fx","play","replay","ab","focus"};self->event({{"op",op[id-4001]}});}
           else if(id>=4300 && id<4300+static_cast<int>(self->actions.size()))self->event({{"op",ameditor::actions[id-4300].op}});
         }return 0;

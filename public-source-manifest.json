@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "0.11.21",
+  "version": "0.11.22",
   "git_history_included": false,
   "runtime_files": [
     "LICENSE",
@@ -27,7 +27,7 @@
     "docs/license.md",
     "docs/loudness-defaults-2026-10-22.json",
     "docs/loudness-defaults.md",
-    "docs/releases/0.11.21.md",
+    "docs/releases/0.11.22.md",
     "docs/source-distribution.md",
     "docs/windows.md",
     "internal/Process selection.lua",
@@ -54,6 +54,7 @@
     "lib/am/insert.lua",
     "lib/am/json.lua",
     "lib/am/loudness.lua",
+    "lib/am/manager_panel.lua",
     "lib/am/media_explorer.lua",
     "lib/am/model.lua",
     "lib/am/native.lua",
@@ -113,7 +114,7 @@
   ],
   "privacy": {
     "status": "pass",
-    "scanned_files": 273,
+    "scanned_files": 276,
     "findings": [],
     "synthetic_fixture_exceptions": [
       {
@@ -146,7 +147,7 @@
     },
     {
       "path": "CMakeLists.txt",
-      "sha256": "67c379b266dbb4c07ee78459a7823e0d7dd534015fdc5280af0a6f1de74f1d0c",
+      "sha256": "bbbc565d9ea7d1c026099a5e106dab2d7bbf81dbcbfd7c6a7c7398d88a1d9172",
       "bytes": 5726
     },
     {
@@ -191,7 +192,7 @@
     },
     {
       "path": "SoundPrep.lua",
-      "sha256": "c864f7548a56f48f608df2239ba2ce1c0b41aa3900e0bd18a9e2fc06687c404c",
+      "sha256": "3b5998cf3a645690e29b0c4d44263b712f1e35110f0242a83041b4d0c9371b36",
       "bytes": 1959
     },
     {
@@ -285,9 +286,9 @@
       "bytes": 1757
     },
     {
-      "path": "docs/releases/0.11.21.md",
-      "sha256": "086c0d6d5e1ef3f17f4e6cb9a8fb158b68f4ea50fd9fbe27531c19bb9351e3da",
-      "bytes": 1004
+      "path": "docs/releases/0.11.22.md",
+      "sha256": "c59447703d0494f0cab132bdd1f527dab2df92c065bab08736f7f806a8c64de2",
+      "bytes": 562
     },
     {
       "path": "docs/source-distribution.md",
@@ -321,18 +322,18 @@
     },
     {
       "path": "lib/am/app.lua",
-      "sha256": "30dcb5898b3e8ee79d1af90f797388fd3ed84a86942bede4bd40d05ef489250e",
-      "bytes": 41949
+      "sha256": "bc1ce004d3739281e814e8060a33072e24c9785612ced178fa5d672972ba2c28",
+      "bytes": 45343
     },
     {
       "path": "lib/am/bank.lua",
-      "sha256": "c9503e0aea47697d9bce6740a81c2859f22da45f67955efb066ed5f2123609d8",
-      "bytes": 16705
+      "sha256": "a0803085a74814225dbce6c7480c749a3b3524422688b1662ed8a846d66541d0",
+      "bytes": 17363
     },
     {
       "path": "lib/am/bar.lua",
-      "sha256": "edb7fa4b47a2907452bfeea40b1a69cc4304413a10cca0a3506902eee4128c47",
-      "bytes": 8982
+      "sha256": "4bd95aec47e2d76e67a46d22954c8c5982ddea0caf3ccf7ee0a1c9c4db180cd3",
+      "bytes": 9389
     },
     {
       "path": "lib/am/channel_mix.lua",
@@ -396,8 +397,8 @@
     },
     {
       "path": "lib/am/editor_panel.lua",
-      "sha256": "6dfe4d98fdea9af2cf3065e82aa105f38bc5f2b8fef72d09586d268576b9e01e",
-      "bytes": 6783
+      "sha256": "8b6d4992531f34bcaf1e0c7fd45af0243252d8cf41f9c6fcdd9d9dba60ea3377",
+      "bytes": 6871
     },
     {
       "path": "lib/am/export.lua",
@@ -420,14 +421,19 @@
       "bytes": 13301
     },
     {
+      "path": "lib/am/manager_panel.lua",
+      "sha256": "28558d3520d5303b28ea54a317aa5a1e4b8be78c6c480c731e6dd37b45996b12",
+      "bytes": 1951
+    },
+    {
       "path": "lib/am/media_explorer.lua",
       "sha256": "faeda39bd58645f2d9841d60fe14eb9dc2166448b60d43f80b0029c0e92c2fb0",
       "bytes": 16136
     },
     {
       "path": "lib/am/model.lua",
-      "sha256": "0b502e2e7e43b9be30be6bc471358821978b69e9442e00d6db1682d7f760003e",
-      "bytes": 7206
+      "sha256": "a6bd84b9846093de36348164f62f0969884f2c97fbce080fe26aff5241cfdaea",
+      "bytes": 7477
     },
     {
       "path": "lib/am/native.lua",
@@ -436,8 +442,8 @@
     },
     {
       "path": "lib/am/native_contract.lua",
-      "sha256": "6d0babc267d2828d50b78525d7872a9bf56343bf3ecf9029826717ba84642651",
-      "bytes": 9041
+      "sha256": "96da696d60e660b67285d46a43f7a97243f5b891ea6571773bea4543971cac03",
+      "bytes": 9783
     },
     {
       "path": "lib/am/peaks.lua",
@@ -506,8 +512,8 @@
     },
     {
       "path": "native/bar.mm",
-      "sha256": "3c75f788fc6185d99326f303e7bd66a41f6a923f98a8cfa6596a66e2838d16ff",
-      "bytes": 29816
+      "sha256": "e8d894fcb739676bcadd85b46214b30126f69872995afd35ce48fecdd3e9d297",
+      "bytes": 39502
     },
     {
       "path": "native/build-windows.ps1",
@@ -516,13 +522,13 @@
     },
     {
       "path": "native/build.sh",
-      "sha256": "ef7971ab2f637b0a3c25baf1c4efbd641ea7ba6713aad8ba71581267e8b3df33",
-      "bytes": 2574
+      "sha256": "bcfbe5ddb3671feb3b8c6bf2995f0deac83a08cd3dcbb26f410cd19659496031",
+      "bytes": 2618
     },
     {
       "path": "native/channel_panel.h",
-      "sha256": "238ffd41928081e1c8b967ee406a3895a0a6f2b04f1158f405a9c19a7fe1ee6e",
-      "bytes": 7413
+      "sha256": "05175eda3c591e57159cf66555a3adef28203f3dbc0937de9ea4d29f4738f7ba",
+      "bytes": 7516
     },
     {
       "path": "native/channel_subset.h",
@@ -531,13 +537,13 @@
     },
     {
       "path": "native/check_sanitizers.sh",
-      "sha256": "9a0af923477551438b3719f8f0a553374d5327e7e2b4d68d96263c83c6e9f99f",
-      "bytes": 1788
+      "sha256": "634b19d60b7daebc996c2eb914ae017d8e11bd5809e6214018f4e52fc58b2962",
+      "bytes": 1810
     },
     {
       "path": "native/contract.h",
-      "sha256": "18fdf6abd7e3902cd646731ed3d6211d5f588666c6c86e51ccb37ba7db4e8c2d",
-      "bytes": 10543
+      "sha256": "c3a0a4631b8438d0a31f3af2e02ac63e6f38505de1e42ae07a1fd34bb900bd56",
+      "bytes": 11789
     },
     {
       "path": "native/cursor.cpp",
@@ -556,8 +562,8 @@
     },
     {
       "path": "native/editor_panel.h",
-      "sha256": "fd1523a164f65fac4421424907bba52963ce66d1604b5c741479e3e37ca9fefe",
-      "bytes": 13386
+      "sha256": "a13bf682d462890f3a6de2513605d03df0304f1e09879af51d173daa17446225",
+      "bytes": 13807
     },
     {
       "path": "native/json_write.h",
@@ -626,8 +632,8 @@
     },
     {
       "path": "native/test_bar.mm",
-      "sha256": "3b18fe51ceb8e9ef89b35e8bb5e41447f53922352a477ce139e465862a9e36fb",
-      "bytes": 26897
+      "sha256": "e3d165acf2e860d79ba86dc6322101f83dc0e0ccc2d5579b90b9948a4f2b0299",
+      "bytes": 33927
     },
     {
       "path": "native/test_bar_contract.h",
@@ -706,8 +712,8 @@
     },
     {
       "path": "native/windows/bar.cpp",
-      "sha256": "25d1ead486aa788593fdcc6dc45d5fa5095ae4e3a96317c2216bb969ccddec15",
-      "bytes": 33992
+      "sha256": "9e404d54e26cfa24c55b17a6333d11ccb82b3295e975da4e279a70fe20fe1332",
+      "bytes": 34970
     },
     {
       "path": "native/windows/channel_panel.h",
@@ -726,8 +732,13 @@
     },
     {
       "path": "native/windows/editor_panel.h",
-      "sha256": "d9fe67c5788769326bdfd7cc9e8ae574188a27f22640a34b09f9174760215ec9",
-      "bytes": 17679
+      "sha256": "723b0f77bf00374ede36cafabb0bc776dd2d2a1eafb6e5f3cd2abc66977ec953",
+      "bytes": 18988
+    },
+    {
+      "path": "native/windows/manager_panel.h",
+      "sha256": "404beb56657faefea47a22926dff42ed0fef6c6663c6d0b874ea8722a2a0ca3c",
+      "bytes": 7131
     },
     {
       "path": "native/windows/quiet_render.h",
@@ -781,8 +792,8 @@
     },
     {
       "path": "native/windows/test_windows.cpp",
-      "sha256": "0ddbd6e7ca61d4fdad05a6faef315ed5e2d27532037d0dd6f19848127f3ce854",
-      "bytes": 56875
+      "sha256": "0545f63b7166dc17593d3c098efb556491b13d7de9f23940fcc9285c0157431c",
+      "bytes": 65654
     },
     {
       "path": "native/windows/wave_label.cpp",
@@ -801,18 +812,18 @@
     },
     {
       "path": "prebuilt/manifest.json",
-      "sha256": "802fd3af5bca4c2b1f326d31f73e76ae6428391a312a086f6f9f5069f50e03dc",
+      "sha256": "c1ec0bcf4d6a4c27f88ac6941a8648f206199f15ecb2f82d3c546c722f9ba48a",
       "bytes": 491
     },
     {
       "path": "prebuilt/reaper_audition_macro.dll",
-      "sha256": "7c851f0a2dcf97fc9b935be61d42a81e8bf4d8eb89ca3f4c274b80699223777f",
-      "bytes": 830464
+      "sha256": "15ca178f11723c0231333e1982154ecb540203116f22a3ab208af33e696f0408",
+      "bytes": 845824
     },
     {
       "path": "prebuilt/reaper_audition_macro.dylib",
-      "sha256": "08b08a084931ace385637db8bc10ebce25a4c70b57b38faad26bfbced336296d",
-      "bytes": 1128784
+      "sha256": "0d9da63da20b5bb80635a07ac7f84228f49fd6de0e6f25cce517efdf1cd45684",
+      "bytes": 1178176
     },
     {
       "path": "resources/audition_macro_channels_v1.jsfx",
@@ -846,13 +857,13 @@
     },
     {
       "path": "resources/native-contract.json",
-      "sha256": "33f8385770c1ac4dd6a9c005058257725c989e96a0609339c87ec179b9bab27c",
-      "bytes": 14949
+      "sha256": "9ed2fc550c60bfe2ba12e9f9080b517a4072c82ccf6756fb0bd97dcbff004084",
+      "bytes": 16297
     },
     {
       "path": "resources/public-source-files.json",
-      "sha256": "24520c157a1b79cc2d9f95cd5c0b83d8b688892f068e43ebb5e0da90848ceaed",
-      "bytes": 9408
+      "sha256": "2c253a44dd71324105bda3af016a50bb574fada04908c129ccd9bf5c164e3273",
+      "bytes": 9517
     },
     {
       "path": "resources/public-workflows/release.yml",
@@ -866,8 +877,8 @@
     },
     {
       "path": "resources/release-manifest.json",
-      "sha256": "a458ac087af1d667108eb7c6489b178a5707b983c1aa27912e6c5ef8536da72c",
-      "bytes": 2988
+      "sha256": "b6e583f3018c37854c0d396c276ec65b7e7c5319e23ed4fec5027f8aaa0eaaeb",
+      "bytes": 3020
     },
     {
       "path": "resources/third-party-provenance.json",
@@ -891,8 +902,8 @@
     },
     {
       "path": "tests/analysis_status.lua",
-      "sha256": "cfef9e30fa073321790ccf568504538a7a28ab0bca4dac07da8bc0b5de888b5b",
-      "bytes": 5338
+      "sha256": "4973ce3e644451387e32b402cdb72e5d18b4dba1e9ab03fd90f6bbb98e29b3c0",
+      "bytes": 5870
     },
     {
       "path": "tests/audio_buffer_probe.jsfx",
@@ -911,13 +922,13 @@
     },
     {
       "path": "tests/bank_channels.lua",
-      "sha256": "c62d930dc562b0772dba4ef9aa5d66f19a41c97bcdb209f4ac9ac39c0d5b6e00",
-      "bytes": 8999
+      "sha256": "b2d667d59efad653140cc85aa512b1f24e0ee1b75253460980ee199363e2e030",
+      "bytes": 10103
     },
     {
       "path": "tests/bank_lifecycle.lua",
-      "sha256": "1029587eef137a81d0c7444a08c1039c644e9b10a9209da5713874c42aee36bc",
-      "bytes": 2806
+      "sha256": "d023ba03f265830737706965c8d9a713dc03e0f9ba7c065825db53f7b6a7b6f3",
+      "bytes": 4347
     },
     {
       "path": "tests/benchmark_bank_lifecycle.lua",
@@ -976,8 +987,8 @@
     },
     {
       "path": "tests/editor_panel.lua",
-      "sha256": "29fa7bfe3bf6a6c1c76bc1a090ee63ff479ef455838eea92d091d9f27c1c9c6f",
-      "bytes": 5061
+      "sha256": "3f125776cef2f554e7432d39b833eff69356789610a70bec4a7755c75ee778e8",
+      "bytes": 11281
     },
     {
       "path": "tests/entrypoints.lua",
@@ -1021,13 +1032,18 @@
     },
     {
       "path": "tests/native-bar-cases.json",
-      "sha256": "ea68112761b666af8fb7c0f23edb65a1601b7249db91781fbdba9dfb323d57e3",
-      "bytes": 30477
+      "sha256": "7ac995b160adb50013e8958a5f26bda7a130049c8b5076ec0c09e81b10531561",
+      "bytes": 31030
     },
     {
       "path": "tests/native-editor-state.json",
-      "sha256": "2def604774d24d7045541a5d852cdfd6203820b1771611318733bb346875e18a",
-      "bytes": 714
+      "sha256": "d11bb1ff4e2810976b795307fb3a62f2ce1735eb0195471ec4771a8e0b2f105e",
+      "bytes": 802
+    },
+    {
+      "path": "tests/native-manager-state.json",
+      "sha256": "931d3deaa1a38ef7f03087fb43cf3c7ca575cd17c2c5b466d2f46aaac8f06593",
+      "bytes": 271
     },
     {
       "path": "tests/native-settings-state.json",
@@ -1331,8 +1347,8 @@
     },
     {
       "path": "tests/run.lua",
-      "sha256": "afc8bbe975e06a55d60c05b460c324e06ffe2195ffa0cf1dc23755c36195bf0e",
-      "bytes": 28086
+      "sha256": "a2cc649ff7fa05f019e3f983b1991cdf2d6fa4f4099510acdb1fa4ccb364d939",
+      "bytes": 28771
     },
     {
       "path": "tests/search_omission.lua",
@@ -1376,8 +1392,8 @@
     },
     {
       "path": "tests/test_native_contract.py",
-      "sha256": "4300505887480be6230ec823cbd39ca7a52d9e1e67a9ed7b219ddd6ec8b61e3b",
-      "bytes": 4561
+      "sha256": "2ecbfd4ceee2a536550d138f813ea147c3b7835b31c1339ee848a848d3277a32",
+      "bytes": 5334
     },
     {
       "path": "tests/test_package_release.py",
@@ -1446,8 +1462,8 @@
     },
     {
       "path": "tools/generate_native_contract.py",
-      "sha256": "9efc73bce6e19fbc22027f752aae555ae33483797aff818a6b59f636cceb8a06",
-      "bytes": 9974
+      "sha256": "47d4e1659f89c76b4eabf37cdfe2e4638bf84671c5b077291e4747b78d624b97",
+      "bytes": 10986
     },
     {
       "path": "tools/install_native.ps1",

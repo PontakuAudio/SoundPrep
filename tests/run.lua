@@ -66,6 +66,16 @@ end)
 test('Unsupported bank schema is rejected',function()
   local b=M.defaults();b.schema_version=2;assert(not pcall(M.validate,b))
 end)
+test('Bank capacity counts active and inactive presets',function()
+  local b=M.defaults()
+  for i=#b.macros+1,64 do
+    local m=M.macro('preset_'..i,'Preset '..i);m.active=i<=16;b.macros[i]=m
+  end
+  assert(#M.validate(b).macros==64 and M.active_count(b)==16)
+  b.macros[64].active=0;assert(not pcall(M.validate,b));b.macros[64].active=false
+  b.macros[65]=M.macro('extra','Extra');b.macros[65].active=false
+  local ok,err=pcall(M.validate,b);assert(not ok and err:find('A bank supports up to 64 presets',1,true))
+end)
 test('Macro export defaults to a tail and loads legacy settings without a rewrite',function()
   local b=M.defaults();local export=b.macros[1].export
   assert(U.equal(export,{tail_seconds=1}))
@@ -81,6 +91,7 @@ test('Macro export defaults to a tail and loads legacy settings without a rewrit
 end)
 test('Loading and re-saving older presets removes retired settings',function()
   local expected=M.validate(M.defaults())
+  expected.macros[1].active=nil;expected.macros[2].active=false;expected.macros[3].active=true
   expected.raw.normalization.target_lufs=-12;expected.macros[1].normalization.target_sones=42
   local old=U.copy(expected)
   old.slots={['1']='heavy',['9']='missing'}
@@ -92,6 +103,7 @@ test('Loading and re-saving older presets removes retired settings',function()
   local ok,err=xpcall(function()
     assert(U.write(path,J.encode(old)))
     local loaded=assert(M.load(path));assert(loaded.slots==nil and U.equal(loaded,expected))
+    assert(loaded.macros[1].active==nil and M.active_count(loaded)==2)
     assert(M.save(path,loaded));assert(U.equal(J.decode(assert(U.read(path))),expected))
   end,debug.traceback)
   os.remove(path);assert(ok,err)

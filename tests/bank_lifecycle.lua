@@ -48,3 +48,35 @@ assert(not ok and tostring(err):find('fixture load failure',1,true))
 assert(not failed.valid and not bank.macros.failed and not bank.pdc_options[failed])
 assert(#bank.tracks==3 and bank.tracks[3]==removed and bank.pdc_options[removed]=='PDC_OPTIONS 3',
   'Failed creation damaged a surviving Macro')
+
+-- Unloading uses the same portable chain as Quit, including the original
+-- PDC policy. A manual-recovery mark or failed write must keep the live FX.
+bank,removed,reads,deletes=fixture()
+local m={id='live',fx_chain='live.RfxChain'}
+bank.root='/fixture'
+bank.r.GetTrackStateChunk=function(t)
+  assert(t==removed and t.valid)
+  return true,'<TRACK\n<FXCHAIN\nSHOW -1\nPDC_OPTIONS 2\n<JS test\n0.73\n>\n>\n>\n'
+end
+local U=require('am.util')
+local read,write=U.read,U.write
+local saved
+U.read=function()return 'old FX'end
+U.write=function()return nil,'fixture write failure'end
+local ok,err=xpcall(function()
+  local ready,reason=pcall(bank.prepare_unload,bank,m)
+  assert(not ready and tostring(reason):find('Manual FX recovery',1,true))
+  bank.preserve[removed]=nil
+  ready,reason=pcall(bank.prepare_unload,bank,m)
+  assert(not ready and tostring(reason):find('fixture write failure',1,true))
+  assert(bank.macros.live==removed and removed.valid and #deletes==0)
+  U.write=function(path,text)assert(path=='/fixture/live.RfxChain');saved=text;return true end
+  bank:prepare_unload(m)
+  assert(saved:find('0.73',1,true) and saved:find('PDC_OPTIONS 3',1,true) and not saved:find('PDC_OPTIONS 2',1,true))
+  bank.dirty_buffers={[removed]=true};bank.channel_state={[removed]={}}
+  bank:remove(m.id)
+  assert(not removed.valid and not bank.macros.live and #bank.tracks==2)
+  assert(not bank.pdc_options[removed] and not bank.channel_state[removed] and not bank.dirty_buffers[removed])
+end,debug.traceback)
+U.read,U.write=read,write
+assert(ok,err)

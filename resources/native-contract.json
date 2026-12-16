@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "version": "0.11.21",
+  "version": "0.11.22",
   "features": {
     "bar": {
-      "revision": 24,
+      "revision": 27,
       "apis": [
         "AM_BarAttach",
         "AM_BarSetState",
@@ -93,7 +93,9 @@
     }
   },
   "bar": {
-    "max_macros": 9,
+    "max_macros": 16,
+    "max_presets": 64,
+    "manager_page_size": 10,
     "max_json_bytes": 131072,
     "layout": {
       "compact_width": 360,
@@ -286,6 +288,11 @@
         "required": false
       },
       {
+        "name": "manager",
+        "type": "object",
+        "required": false
+      },
+      {
         "name": "settings",
         "type": "object",
         "required": false
@@ -306,6 +313,11 @@
         "name": "label",
         "type": "string",
         "required": true
+      },
+      {
+        "name": "active",
+        "type": "boolean",
+        "required": false
       }
     ],
     "options": {
@@ -488,6 +500,65 @@
       },
       {
         "name": "selected",
+        "type": "boolean",
+        "required": true
+      }
+    ],
+    "manager_fields": [
+      {
+        "name": "open",
+        "type": "boolean",
+        "required": true
+      },
+      {
+        "name": "notice",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "page",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "previous",
+        "type": "boolean",
+        "required": true
+      },
+      {
+        "name": "next",
+        "type": "boolean",
+        "required": true
+      },
+      {
+        "name": "total_count",
+        "type": "number",
+        "required": true
+      },
+      {
+        "name": "active_count",
+        "type": "number",
+        "required": true
+      },
+      {
+        "name": "items",
+        "type": "array",
+        "required": true
+      }
+    ],
+    "manager_item_fields": [
+      {
+        "name": "id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "label",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "active",
         "type": "boolean",
         "required": true
       }

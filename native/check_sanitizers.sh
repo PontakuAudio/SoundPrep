@@ -35,7 +35,7 @@ if [ "$sanitizer" != thread ]; then
   for test in search bar; do
     clang++ -std=c++17 -Wall -Wextra -Werror -O1 -g -fno-omit-frame-pointer \
       -fsanitize="$sanitizer" -fno-sanitize-recover=all -fobjc-arc \
-      "native/test_$test.mm" -framework Cocoa -o "$directory/test_$test"
+      "native/test_$test.mm" -framework Cocoa -framework QuartzCore -o "$directory/test_$test"
     "$directory/test_$test"
   done
 fi

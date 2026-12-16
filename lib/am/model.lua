@@ -1,8 +1,9 @@
 local U=require('am.util')
 local J=require('am.json')
+local max_presets=require('am.native_contract').bar.max_presets
 local M={VERSION=1,DEFAULT_TARGET_LUFS=-18,DEFAULT_TARGET_SONES=36,DEFAULT_NORMALIZE_FADE_MS=500}
 function M.macro(id,name)
-  return {id=id,name=name,fx_chain='chains/'..id..'.RfxChain',
+  return {id=id,name=name,active=true,fx_chain='chains/'..id..'.RfxChain',
     source_transform={reverse=false,pitch_semitones=0,rate=1,preserve_pitch=false},
     normalization={enabled=false,metric='lufs_m_max',target_lufs=M.DEFAULT_TARGET_LUFS,target_sones=M.DEFAULT_TARGET_SONES,basis='source_raw'},
     output_gain_db=0,
@@ -33,7 +34,7 @@ local function normalization(n)
 end
 function M.validate(bank)
   assert(type(bank)=='table' and bank.schema_version==M.VERSION,'Unsupported bank schema')
-  assert(type(bank.macros)=='table' and #bank.macros<=require('am.native_contract').bar.max_macros,'A bank supports up to nine macros')
+  assert(type(bank.macros)=='table' and #bank.macros<=max_presets,'A bank supports up to '..max_presets..' presets')
   if bank.raw==nil then bank.raw=M.raw_settings()end
   local raw=bank.raw;assert(type(raw)=='table','Invalid Raw settings')
   normalization(raw.normalization)
@@ -41,6 +42,7 @@ function M.validate(bank)
   for _,m in ipairs(bank.macros)do
     assert(type(m.id)=='string' and m.id~='raw' and m.id:match('^[a-z0-9_-]+$') and not ids[m.id],'Invalid/duplicate macro ID')
     ids[m.id]=true
+    if m.active~=nil then boolean(m.active,'Preset active flag')end
     assert(type(m.name)=='string' and #m.name>0 and #m.name<=128,'Macro name required (max 128 bytes)')
     assert(U.safe_relative(m.fx_chain) and m.fx_chain:lower():match('%.rfxchain$'),'Chain must be a relative .RfxChain path')
     local t=m.source_transform;assert(type(t)=='table','Missing transform')
@@ -90,6 +92,11 @@ function M.validate(bank)
   return bank
 end
 function M.find(bank,id)for i,m in ipairs(bank.macros)do if m.id==id then return m,i end end end
+function M.active_count(bank)
+  local count=0
+  for _,m in ipairs(bank.macros)do if m.active~=false then count=count+1 end end
+  return count
+end
 function M.effective(bank,id,reverse_override)
   local m=id and M.find(bank,id) or nil
   local out=U.copy(m or M.macro('raw','Raw'))

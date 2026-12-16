@@ -1,0 +1,13 @@
+{
+  "open": true,
+  "notice": "",
+  "page": "11–12 / 12",
+  "previous": true,
+  "next": false,
+  "total_count": 12,
+  "active_count": 7,
+  "items": [
+    {"id": "heavy", "label": "Heavy", "active": true},
+    {"id": "dark", "label": "Dark 🎤", "active": false}
+  ]
+}

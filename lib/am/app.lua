@@ -4,7 +4,9 @@ local Loudness=require('am.loudness')
 local Time=require('am.timeline')
 local Mix=require('am.channel_mix')
 local Selection=require('am.channel_selection')
+local Manager=require('am.manager_panel')
 local Analysis=require('am.analysis_policy')
+local bar_contract=require('am.native_contract').bar
 local M={};M.__index=M
 M.EXT='AuditionMacro.v1'
 function M.initialize(r,root,data)
@@ -280,15 +282,30 @@ function M:resume(from_seek)
   end
   self:play(position)
 end
+local function activate_route(bank,id,gain_db,preset)
+  local added=preset and preset.active==false and bank:ensure_macro(preset)
+  local ok,err=pcall(bank.activate,bank,id,gain_db)
+  if not ok then
+    if added then bank:remove(preset.id)end -- Roll back the freshly loaded chain.
+    error(err,0)
+  end
+  return added
+end
 function M:activate(id)
-  if id then assert(Model.find(self.definition,id),'Unknown macro')end
+  local target=id and assert(Model.find(self.definition,id),'Unknown macro')
   if id==self.selected_id then return end
+  local previous=self.selected_id and Model.find(self.definition,self.selected_id)
+  local unload=previous and previous.active==false
+  if unload then self.bank:prepare_unload(previous)end
   self:stash_preset()
-  if self.selected_id~=id then self.previous_id=self.selected_id or self.previous_id end
-  self.selected_id=id;self.reverse_override=nil;self.transform_override=nil;self.edit_preview=nil;self.effective_macro=nil
-  if self.preset_drafts then self.edit_preview=U.copy(self.preset_drafts[id or 'raw']) end
+  local draft=self.preset_drafts and self.preset_drafts[id or 'raw']
+  local gain=draft and draft.output_gain_db or target and target.output_gain_db or 0
+  activate_route(self.bank,id,gain,target)
+  self.previous_id=self.selected_id or self.previous_id
+  self.selected_id=id;self.reverse_override=nil;self.transform_override=nil
+  self.edit_preview=draft and U.copy(draft);self.effective_macro=nil
+  if unload then self.bank:remove(previous.id)end
   local after=self:effective()
-  self.bank:activate(id,after.output_gain_db)
   self.preview:latency_track(self.bank.fx_bypassed and self.bank.input or self.bank.chosen)
   self:reflect_transform(after.source_transform)
   self:refresh_processing()
@@ -381,7 +398,7 @@ function M:toggle_ambisonics()
   return true
 end
 function M:ab()
-  if self.selected_id then self.previous_id=self.selected_id;self:activate(nil)
+  if self.selected_id then self:activate(nil)
   elseif self.previous_id and Model.find(self.definition,self.previous_id)then self:activate(self.previous_id)end
 end
 function M:transport()
@@ -463,7 +480,8 @@ end
 function M:revert_preset(id)
   id=id or self.selected_id or 'raw'
   if id~='raw'then
-    local m=assert(Model.find(self.definition,id));self.bank:load(self.bank.macros[id],self.data..'/'..m.fx_chain)
+    local m=assert(Model.find(self.definition,id));local track=self.bank.macros[id]
+    if track then self.bank:load(track,self.data..'/'..m.fx_chain)end
   end
   self.preset_drafts=self.preset_drafts or {};self.preset_drafts[id]=nil
   if id==(self.selected_id or 'raw')then
@@ -535,12 +553,18 @@ function M:apply_edit(edit,quiet)
   assert(edit.fx_chain==m.fx_chain,'Use Import FX to change the chain')
   -- One user action commits the complete preset. Roll the FX file back if
   -- saving the bank fails, so a failed Save cannot leave half a preset saved.
-  local path=self.data..'/'..m.fx_chain;local previous=assert(U.read(path))
-  assert(self.bank:save(edit))
+  local track=self.bank.macros[edit.id]
+  local path=self.data..'/'..m.fx_chain;local previous
+  if track then
+    previous=assert(U.read(path))
+    assert(self.bank:save(edit))
+  end
   local saved,err=Model.save(self.data..'/bank.json',candidate)
   if not saved then
-    local restored,why=U.write(path,previous)
-    assert(restored,'Preset save failed; FX rollback failed: '..tostring(why))
+    if previous then
+      local restored,why=U.write(path,previous)
+      assert(restored,'Preset save failed; FX rollback failed: '..tostring(why))
+    end
     error(err)
   end
   self.definition.macros[index]=U.copy(edit)
@@ -548,11 +572,62 @@ function M:apply_edit(edit,quiet)
   if quiet then return end
   if self.selected_id==edit.id then self.edit_preview=nil;self.transform_override=nil end
   self.effective_macro=nil
-  self.r.GetSetMediaTrackInfo_String(self.bank.macros[edit.id],'P_NAME','SoundPrep • '..edit.name,true)
+  if track then self.r.GetSetMediaTrackInfo_String(track,'P_NAME','SoundPrep • '..edit.name,true)end
   if self.selected_id==edit.id then self.reverse_override=nil;self.bank:activate(edit.id,edit.output_gain_db);self.explorer:set_transform(edit.source_transform);self:refresh_processing()end
 end
+function M:open_manager()
+  -- Register on the attached bar so its regular tick publishes state and drains
+  -- manager events in order with editor and microphone commands.
+  local bar=self.bar
+  if bar and not bar.manager_panel_attached then
+    local state,dispatch=bar.state,bar.dispatch
+    function bar:state()
+      local result=state(self)
+      if self.app.manager_panel_open then result.manager=Manager.state(self.app)end
+      return result
+    end
+    function bar:dispatch(command)
+      if command:sub(1,8)=='manager@' then
+        return Manager.dispatch(self.app,command,self.r.EnumProjects(-1)~=self.app.project)
+      end
+      return dispatch(self,command)
+    end
+    bar.manager_panel_attached=true
+  end
+  if not self.manager_panel_open then self.manager_panel_page=0;self.manager_panel_notice=nil end
+  self.manager_panel_open=true
+end
+function M:set_macro_active(id,value)
+  assert(type(value)=='boolean','Expected a boolean active flag')
+  local m=assert(Model.find(self.definition,id),'Unknown preset')
+  if (m.active~=false)==value then return true end
+  if value and Model.active_count(self.definition)>=bar_contract.max_macros then
+    return false,'Up to '..bar_contract.max_macros..' presets can be active.'
+  end
+  local added
+  if value then
+    added=activate_route(self.bank,self.selected_id,self:effective().output_gain_db,m)
+  else
+    self.bank:prepare_unload(m)
+    if self.selected_id==id then self:activate(nil)end
+  end
+  local previous=m.active
+  m.active=value
+  local ok,err=pcall(self.save,self)
+  if not ok then
+    m.active=previous
+    if added then self.bank:remove(id)end
+    error(err,0)
+  end
+  if not value then self.bank:remove(id)end
+  -- Saving a sound draft later must preserve the immediately saved flag.
+  local draft=self.preset_drafts and self.preset_drafts[id]
+  if draft then draft.active=value end
+  if self.edit_preview and self.edit_preview.id==id then self.edit_preview.active=value end
+  return true
+end
 function M:new_macro(duplicate)
-  assert(#self.definition.macros<9,'The current bank already has nine macros')
+  assert(#self.definition.macros<bar_contract.max_presets,'A bank supports up to '..bar_contract.max_presets..' presets')
   local id='macro_'..U.hash(self.r.genGuid())
   self:stash_preset()
   local original=duplicate and self:preset_draft(duplicate)
@@ -563,13 +638,17 @@ function M:new_macro(duplicate)
     while not utf8.len(copy_name)do copy_name=copy_name:sub(1,-2)end
   end
   m.id=id;m.name=original and copy_name..' copy' or 'New macro';m.fx_chain='chains/'..id..'.RfxChain'
+  m.active=Model.active_count(self.definition)<bar_contract.max_macros
   local chain=original and self.bank:chain(original.id) or 'SHOW -1\nLASTSEL 0\nDOCKED 0\n'
-  assert(U.write(self.data..'/'..m.fx_chain,chain));self.bank:add_macro(m)
+  assert(U.write(self.data..'/'..m.fx_chain,chain))
+  if m.active then self.bank:add_macro(m)end
   self.definition.macros[#self.definition.macros+1]=m
   self:save();self:activate(id);return m
 end
 function M:delete(id)
   local _,index=Model.find(self.definition,id);assert(index,'Unknown macro')
+  local track=self.bank.macros[id]
+  assert(not (self.bank.preserve and self.bank.preserve[track]),'Manual FX recovery is required')
   if self.selected_id==id then self:activate(nil)end
   if self.previous_id==id then self.previous_id=nil end
   self.bank:remove(id);table.remove(self.definition.macros,index)
@@ -584,17 +663,18 @@ function M:move(id,direction)
 end
 function M:import_chain(id,path)
   local m=assert(Model.find(self.definition,id));local text=assert(U.read(path))
+  local track=assert(self.bank.macros[id],'Macro is not loaded')
   require('am.chunk').chain_body(text)
   -- Explicit editing is the only path that replaces plugin instances.
   self.preview:stop()
   local old=self.bank:chain(id);local staging=self.data..'/'..m.fx_chain..'.import'
   assert(U.write(staging,text))
-  local ok,e=pcall(self.bank.load,self.bank,self.bank.macros[id],staging)
+  local ok,e=pcall(self.bank.load,self.bank,track,staging)
   if not ok then
-    local restored=pcall(function()assert(U.write(staging,old));self.bank:load(self.bank.macros[id],staging)end)
+    local restored=pcall(function()assert(U.write(staging,old));self.bank:load(track,staging)end)
     os.remove(staging)
     if not restored then
-      self.bank.preserve=self.bank.preserve or {};self.bank.preserve[self.bank.macros[id]]=true
+      self.bank.preserve=self.bank.preserve or {};self.bank.preserve[track]=true
     end
     error(e)
   end
@@ -770,12 +850,12 @@ function M:close()
       self:stash_preset()
       for _,m in ipairs(self.definition.macros)do
         local track=self.bank.macros[m.id]
+        local draft=self.preset_drafts and self.preset_drafts[m.id]
         -- REAPER has already discarded these FX on project close. Keep the
         -- saved preset; there is no remaining track to save or preserve.
-        if self.bank:valid(track)then
+        if track and self.bank:valid(track)then
           local ok,e=pcall(function()
             if self.bank.preserve and self.bank.preserve[track]then error('Manual FX recovery is required')end
-            local draft=self.preset_drafts and self.preset_drafts[m.id]
             if draft then
               -- Closing has always saved FX. Save the matching sound parameters
               -- too, instead of silently keeping FX while dropping Pitch/Rate.
@@ -786,6 +866,10 @@ function M:close()
             self.bank.preserve=self.bank.preserve or {};self.bank.preserve[track]=true
             self.r.ShowConsoleMsg('SoundPrep: FX save failed; track preserved: '..tostring(e)..'\n')
           end
+        elseif not track and draft and not U.equal(draft,m)then
+          -- Its FX were saved on unload. Only the sound settings remain.
+          local ok,e=pcall(self.apply_edit,self,draft,true)
+          if not ok then self.r.ShowConsoleMsg('SoundPrep: Preset save failed: '..tostring(e)..'\n')end
         end
       end
       if self.preset_drafts and self.preset_drafts.raw then

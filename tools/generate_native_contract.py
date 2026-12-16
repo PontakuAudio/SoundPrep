@@ -39,6 +39,8 @@ def outputs():
               'struct Control { const char* command; const char* title; const char* compact_title; ControlKind kind; int width; int compact_width; bool minimal; const char* tooltip; };',
               'struct Field { const char* name; Kind kind; bool required; };',
               f'inline constexpr std::size_t max_macros={bar["max_macros"]};',
+              f'inline constexpr std::size_t max_presets={bar["max_presets"]};',
+              f'inline constexpr int manager_page_size={bar["manager_page_size"]};',
               f'inline constexpr std::size_t max_search_groups={bar["max_search_groups"]};',
               f'inline constexpr std::size_t max_json_bytes={bar["max_json_bytes"]};']
     for key, value in bar['layout'].items():
@@ -51,7 +53,8 @@ def outputs():
                       'ControlKind::' + c['kind'], str(c['width']), str(c['compact_width']),
                       str(c['minimal']).lower(), quote(c['tooltip'])]) + '},')
     header.append('}};')
-    for name in ('fields', 'macro_fields', 'search_fields', 'search_group_fields', 'channel_fields', 'channel_item_fields', 'settings_fields', 'settings_value_fields', 'editor_fields', 'editor_value_fields'):
+    for name in ('fields', 'macro_fields', 'search_fields', 'search_group_fields', 'channel_fields', 'channel_item_fields',
+                 'manager_fields', 'manager_item_fields', 'settings_fields', 'settings_value_fields', 'editor_fields', 'editor_value_fields'):
         header.append(f'inline constexpr std::array<Field,{len(bar[name])}> {name}{{{{')
         header.extend('  {' + quote(f['name']) + ',Kind::' + f['type'] + ',' + str(f['required']).lower() + '},' for f in bar[name])
         header.append('}};')
@@ -84,6 +87,14 @@ def outputs():
                    '      last=channel;',
                    '    }',
                    '  }',
+                   '  const auto manager=state.child("manager");',
+                   '  if(manager.kind()!=Kind::missing) {',
+                   '    if(!valid_fields(manager,manager_fields))return false;',
+                   '    const double total=manager.child("total_count").number(),active=manager.child("active_count").number();',
+                   '    if(std::floor(total)!=total || total<0 || total>max_presets || std::floor(active)!=active || active<0 || active>total)return false;',
+                   '    const auto items=manager.child("items");if(items.size()>manager_page_size || items.size()>total)return false;',
+                   '    for(std::size_t i=0;i<items.size();++i)if(!valid_fields(items.at(i),manager_item_fields))return false;',
+                   '  }',
                    '  const auto settings=state.child("settings");',
                    '  if(settings.kind()!=Kind::missing) {',
                    '    if(!valid_fields(settings,settings_fields))return false;',
@@ -99,7 +110,7 @@ def outputs():
                    '    if(!valid_fields(editor,editor_fields) || !valid_fields(editor.child("values"),editor_value_fields))return false;',
                    '    const double focus=editor.child("focus").number(),page=editor.child("page").number();',
                    '    if(std::floor(focus)!=focus || focus<0 || focus>9007199254740991.0 || std::floor(page)!=page || page< -1 || page>4)return false;',
-                   '    const auto presets=editor.child("presets");if(presets.size()<1 || presets.size()>max_macros+1)return false;',
+                   '    const auto presets=editor.child("presets");if(presets.size()<1 || presets.size()>max_presets+1)return false;',
                    '    for(std::size_t i=0;i<presets.size();++i)if(!valid_fields(presets.at(i),macro_fields))return false;',
                    '  }',
                    '  const auto search=state.child("search");',

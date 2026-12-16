@@ -77,6 +77,20 @@ class NativeContractVersions(unittest.TestCase):
 
 
 class NativePanelContract(unittest.TestCase):
+    def test_manager_fields_match_native_fixture(self):
+        bar = json.loads((ROOT / 'resources/native-contract.json').read_text(encoding='utf-8'))['bar']
+        state = json.loads((ROOT / 'tests/native-manager-state.json').read_text(encoding='utf-8'))
+        self.assertIn({'name': 'manager', 'type': 'object', 'required': False}, bar['fields'])
+        types = {bool: 'boolean', int: 'number', str: 'string', list: 'array'}
+
+        def fields(obj):
+            return [{'name': name, 'type': types[type(value)], 'required': True}
+                    for name, value in obj.items()]
+
+        self.assertCountEqual(bar['manager_fields'], fields(state))
+        for item in state['items']:
+            self.assertCountEqual(bar['manager_item_fields'], fields(item))
+
     def test_value_fields_match_native_fixtures(self):
         contract = json.loads((ROOT / 'resources/native-contract.json').read_text(encoding='utf-8'))
         types = {bool: 'boolean', int: 'number', float: 'number', str: 'string'}

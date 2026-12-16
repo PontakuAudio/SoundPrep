@@ -15,6 +15,14 @@ definition.macros[1].name='Heavy  FX'
 definition.macros[1],definition.macros[2]=definition.macros[2],definition.macros[1]
 labels=bar:state().macros
 assert(labels[1].id=='dark' and labels[1].label=='Dark' and labels[2].id=='heavy' and labels[2].label=='Heavy  FX')
+app.selected_id='dark';definition.macros[1].active=false
+local filtered=bar:state()
+assert(filtered.active=='raw' and #filtered.macros==2 and filtered.macros[1].id=='heavy' and filtered.macros[2].id=='reverse')
+definition.macros[1].active=true;definition.macros[2].active=false
+local swapped=bar:state()
+assert(swapped.active=='dark' and #swapped.macros==2 and swapped.macros[1].id=='dark' and swapped.macros[2].id=='reverse')
+assert(filtered.macros[1].id=='heavy','A later bar update mutated an earlier state')
+app.selected_id=nil
 assert(bar:state().target==-18 and bar:state().target_label==nil)
 local function status()return bar:state().status end
 local pending='Drop cancelled: Analysis pending: source.wav. Wait for completion, then drag again.'

@@ -10,18 +10,22 @@
   "playing": false,
   "presets": [
     {
+      "active": true,
       "id": "raw",
       "label": "Raw"
     },
     {
+      "active": true,
       "id": "heavy",
       "label": "Heavy"
     },
     {
+      "active": true,
       "id": "dark",
       "label": "Dark"
     },
     {
+      "active": true,
       "id": "reverse",
       "label": "Reverse"
     }

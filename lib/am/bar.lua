@@ -6,6 +6,7 @@ local Settings=require('am.settings_panel')
 local Editor=require('am.editor_panel')
 local Loudness=require('am.loudness')
 local Analysis=require('am.analysis_policy')
+local max_macros=require('am.native_contract').bar.max_macros
 local M={};M.__index=M
 function M.available(r)
   local info,err=require('am.native').inspect(r)
@@ -14,22 +15,34 @@ end
 function M.new(r,app)return setmetatable({r=r,app=app},M)end
 local function macro_labels(self,definition)
   local cached=self.macro_labels
-  if cached and #cached==#definition.macros then
-    local unchanged=true
-    for i,item in ipairs(definition.macros)do
-      if item.id~=cached[i].id or item.name~=cached[i].label then unchanged=false;break end
+  if cached then
+    local count=0
+    for _,item in ipairs(definition.macros)do
+      if item.active~=false then
+        count=count+1
+        local label=cached[count]
+        if not label or label.id~=item.id or label.label~=item.name then cached=nil;break end
+        if count==max_macros then break end
+      end
     end
-    if unchanged then return cached end
+    if cached and count==#cached then return cached end
   end
   local labels=J.array{}
-  for i,item in ipairs(definition.macros)do
-    labels[i]={id=item.id,label=item.name}
+  for _,item in ipairs(definition.macros)do
+    if item.active~=false then
+      labels[#labels+1]={id=item.id,label=item.name}
+      if #labels==max_macros then break end
+    end
   end
   self.macro_labels=labels
   return labels
 end
 function M:state()
   local a=self.app;local m=a:effective();local macros=macro_labels(self,a.definition)
+  local active='raw'
+  if a.selected_id then
+    for _,item in ipairs(macros)do if item.id==a.selected_id then active=item.id;break end end
+  end
   local paused=self.r.EnumProjects(-1)~=a.project
   local gain,status=a:gain();local measured=a:measurement()
   local spec=Analysis.resolve(a.path or (a.identity and a.identity.path),a.source_channels or 0,a.definition.settings,m.normalization)
@@ -72,7 +85,7 @@ function M:state()
   if attachment and attachment.overlay_hidden_by_gpu then
     label='Waveform overlay is hidden by REAPER GPU acceleration (macOS). Set Preferences > Advanced UI/system tweaks > GPU acceleration to Force Classic, then restart REAPER.'
   end
-  return {active=a.selected_id or 'raw',macros=macros,reverse=m.source_transform.reverse,preserve_pitch=m.source_transform.preserve_pitch,
+  return {active=active,macros=macros,reverse=m.source_transform.reverse,preserve_pitch=m.source_transform.preserve_pitch,
     normalize=m.normalization.enabled,target=m.normalization.target_lufs,
     target_label=m.normalization.metric~='lufs_m_max' and ('Norm %.2f sones'):format(m.normalization.target_sones) or nil,
     downmix=not selection and setting.preview_downmix==true,multichannel=(a.source_channels or 0)>2,

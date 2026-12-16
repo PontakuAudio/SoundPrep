@@ -3,6 +3,7 @@
 @interface AMEditorPanel : AMSettingsPanel
 @property(strong) NSView* presetStrip;
 @property(strong) NSMutableArray<NSButton*>* presets;
+@property(weak) NSButton* selectedPreset;
 @property CGFloat presetOffset;
 @property(strong) NSTextField *source,*saved,*measurement;
 @property(strong) NSMutableArray<NSButton*>* actions;
@@ -115,8 +116,15 @@
   [self.presetStrip setFrameSize:NSMakeSize(660,offset-8)];[root setFrameSize:NSMakeSize(700,700+offset)];self.presetOffset=offset;
 }
 - (void)selected:(NSButton*)sender {
+  if(self.paused || self.updating)return;
   NSString* id=sender.identifier;[self.window makeFirstResponder:sender];
-  for(NSButton* b in self.presets)b.state=[b.identifier isEqual:self.state[@"id"]]?NSControlStateValueOn:NSControlStateValueOff;
+  if(sender!=self.selectedPreset){
+    self.selectedPreset.state=NSControlStateValueOff;self.selectedPreset=sender;
+    self.notice.stringValue=[id isEqual:@"raw"]?self.state[@"notice"]:[NSString stringWithFormat:@"Loading %@…",sender.title];
+    self.notice.toolTip=self.notice.stringValue;
+  }
+  sender.state=NSControlStateValueOn;
+  flushPresetPaint(self.window);
   [self event:@{@"op":@"select",@"value":id}];
 }
 - (BOOL)windowShouldClose:(NSWindow*)sender {
@@ -133,7 +141,11 @@
   if(!self.window && anchor.window)[self create:anchor];if(!self.window){self.updating=NO;return;}
   BOOL raw=[state[@"id"] isEqual:@"raw"],zwicker=![state[@"values"][@"metric"] isEqual:@"lufs_m_max"];
   if(!self.presets.count || ![previous[@"presets"] isEqual:state[@"presets"]])[self layoutPresets];
-  for(NSButton* b in self.presets){b.state=[b.identifier isEqual:state[@"id"]]?NSControlStateValueOn:NSControlStateValueOff;b.enabled=!paused;}
+  self.selectedPreset=nil;
+  for(NSButton* b in self.presets){
+    BOOL selected=[b.identifier isEqual:state[@"id"]];if(selected)self.selectedPreset=b;
+    b.state=selected?NSControlStateValueOn:NSControlStateValueOff;b.enabled=!paused;
+  }
   self.save.enabled=!paused;self.revert.enabled=!paused;self.fx.enabled=!paused && !raw;
   self.play.enabled=!paused;self.replay.enabled=!paused;self.ab.enabled=!paused;self.play.title=[state[@"playing"] boolValue]?@"Stop":@"Play";
   self.saved.stringValue=[state[@"dirty"] boolValue]?@"Unsaved changes — auditioning live":@"Saved";

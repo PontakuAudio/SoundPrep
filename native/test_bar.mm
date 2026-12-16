@@ -74,7 +74,7 @@ int main(){@autoreleasepool {
   assert(!AMBarSetState([[NSString alloc]initWithData:badData encoding:NSUTF8StringEncoding].UTF8String));
   assert(bar.state==before && !bar.paused && bar.raw.enabled);
   assert(!AMBarSetState("[]") && !AMBarSetState("{\"macros\":42}"));
-  for (NSUInteger count : {0u,3u,9u}) {
+  for (NSUInteger count : {0u,3u,9u,16u}) {
     NSMutableDictionary *value=state(count);update(value);
     for (CGFloat width : {980.,680.,540.,416.,360.,300.}) {
       for (CGFloat height : {400.,129.,79.,54.}) {
@@ -87,12 +87,16 @@ int main(){@autoreleasepool {
     resize(680,53);assert(bar.hidden && NSEqualRects(list.frame,bar.baseFrame));
     resize(980,400);checkLayout(count);
   }
+  [bar.presets[15] performClick:nil];assert(std::string(AMBarPoll())=="macro:macro_15");
   NSMutableDictionary *value=state(3);update(value);
-  NSButton *chosen=bar.presets[1];[chosen performClick:nil];assert(std::string(AMBarPoll())=="macro:macro_1");
+  NSButton *chosen=bar.presets[1];[chosen performClick:nil];
+  assert(chosen.state==NSControlStateValueOn && bar.raw.state==NSControlStateValueOff && bar.presets[0].state==NSControlStateValueOff);
+  assert([bar.status.stringValue isEqual:@"Loading 長い日本語のMacro名 2 🎧…"] && std::string(AMBarPoll())=="macro:macro_1");
   value[@"active"]=@"macro_1";update(value);assert(chosen.state==NSControlStateValueOn && bar.raw.state==NSControlStateValueOff);
-  [chosen performClick:nil];assert(std::string(AMBarPoll())=="macro:macro_1");update(value);
+  [chosen performClick:nil];assert(std::string(AMBarPoll())=="macro:macro_1" && [bar.status.stringValue isEqual:@"Ready"]);
   assert(chosen.state==NSControlStateValueOn && bar.presets[0].state==NSControlStateValueOff);
   [bar.raw performClick:nil];assert(std::string(AMBarPoll())=="raw");
+  assert(bar.raw.state==NSControlStateValueOn && chosen.state==NSControlStateValueOff && [bar.status.stringValue isEqual:@"Ready"]);
   value[@"active"]=@"raw";update(value);assert(bar.raw.state==NSControlStateValueOn);
   [bar.controls[amcontract::channels] performClick:nil];assert(std::string(AMBarPoll())=="channels");
   assert([bar.targets.title isEqual:@"Norm -16.0 LUFS"] && [bar.monitor.title isEqual:@"Monitor -6.0 dB"]);
@@ -258,11 +262,90 @@ int main(){@autoreleasepool {
   // Same typed controller state drives the persistent native preset editor.
   NSMutableDictionary* editorState=[NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfFile:@"tests/native-editor-state.json"] options:NSJSONReadingMutableContainers error:nil];
   editorState[@"presets"][2][@"label"]=@"Heavy"; // Names are editable; duplicate titles must retain distinct IDs.
-  value[@"editor"]=editorState;update(value);AMEditorPanel* edit=bar.editorPanel;
+  [editorState[@"presets"][1] removeObjectForKey:@"active"];
+  editorState[@"presets"][2][@"active"]=@NO;
+  value[@"editor"]=editorState;update(value);AMBarEditorPanel* edit=bar.editorPanel;
   assert(edit.presets.count==4 && edit.presets[1].state==NSControlStateValueOn && edit.presets[2].state==NSControlStateValueOff);
   assert(edit.presets[0].frame.origin.y==edit.presets[3].frame.origin.y);
   assert(edit.window.visible && edit.window.parentWindow==window && edit.tabs.numberOfTabViewItems==3);
   assert([edit.controls[0].stringValue isEqual:@"Heavy"] && edit.controls[4].doubleValue==.72);
+  assert(edit.barButtons.superview==edit.fx.superview && NSMinX(edit.barButtons.frame)>NSMaxX(edit.fx.frame));
+  assert(edit.barButtons.enabled && [edit.barButtons.title isEqual:@"Show on bar…"]);
+  auto titleColor=[](NSButton* button) {
+    return [button.attributedTitle attribute:NSForegroundColorAttributeName atIndex:0 effectiveRange:nullptr];
+  };
+  assert(![titleColor(edit.presets[0]) isEqual:NSColor.secondaryLabelColor]);
+  assert(![titleColor(edit.presets[1]) isEqual:NSColor.secondaryLabelColor]);
+  assert([titleColor(edit.presets[2]) isEqual:NSColor.secondaryLabelColor]);
+  auto checkManagerClick=[&](const char* presetID) {
+    [edit.barButtons performClick:nil];
+    std::string command=AMBarPoll();assert(command.rfind("editor@",0)==0);
+    assert(nlohmann::json::parse(command.substr(7))==nlohmann::json({{"op","manager"},{"id",presetID}}));
+  };
+  checkManagerClick("heavy");
+  editorState[@"id"]=@"dark";update(value);
+  assert(edit.presets[2].enabled && edit.barButtons.enabled);
+  value[@"paused"]=@YES;update(value);assert(!edit.barButtons.enabled);
+  value[@"paused"]=@NO;update(value);checkManagerClick("dark");
+  editorState[@"presets"][2][@"active"]=@YES;update(value);
+  assert(![titleColor(edit.presets[2]) isEqual:NSColor.secondaryLabelColor]);
+  editorState[@"id"]=@"heavy";update(value);
+
+  NSMutableDictionary* managerState=[NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfFile:@"tests/native-manager-state.json"] options:NSJSONReadingMutableContainers error:nil];
+  assert(managerState);
+  value[@"manager"]=managerState;update(value);AMPresetManagerPanel* manager=bar.managerPanel;
+  assert(manager.popover.shown && [manager.countLabel.stringValue isEqual:@"Active: 7 / 16"]);
+  assert([manager.notice.stringValue isEqual:@""] && [manager.page.stringValue isEqual:@"11–12 / 12"]);
+  assert(manager.previous.enabled && !manager.next.enabled);
+  assert(manager.rows.count==amcontract::manager_page_size && manager.rows[2].hidden);
+  NSButton* heavy=manager.rows[0];NSButton* dark=manager.rows[1];
+  assert(!heavy.hidden && heavy.enabled && [heavy.title isEqual:@"Heavy"] && heavy.state==NSControlStateValueOn);
+  assert(!dark.hidden && dark.enabled && [dark.title isEqual:@"Dark 🎤"] && dark.state==NSControlStateValueOff);
+  assert(![titleColor(heavy) isEqual:NSColor.secondaryLabelColor] && [titleColor(dark) isEqual:NSColor.secondaryLabelColor]);
+  auto managerEvent=[] {
+    std::string command=AMBarPoll();assert(command.rfind("manager@",0)==0);
+    return nlohmann::json::parse(command.substr(8));
+  };
+  [dark performClick:nil];
+  assert(dark.state==NSControlStateValueOn && [dark.bezelColor isEqual:NSColor.controlAccentColor] && [titleColor(dark) isEqual:NSColor.whiteColor]);
+  assert([manager.notice.stringValue isEqual:@"Loading Dark 🎤…"] && managerEvent()==nlohmann::json({{"op","toggle"},{"id","dark"}}));
+  update(value); // Lua kept the row inactive.
+  assert(dark.state==NSControlStateValueOff && !dark.bezelColor && [titleColor(dark) isEqual:NSColor.secondaryLabelColor]);
+  assert([manager.notice.stringValue isEqual:@""]);
+  [heavy performClick:nil];
+  assert(heavy.state==NSControlStateValueOff && !heavy.bezelColor && [titleColor(heavy) isEqual:NSColor.secondaryLabelColor]);
+  assert([manager.notice.stringValue isEqual:@"Unloading Heavy…"] && managerEvent()==nlohmann::json({{"op","toggle"},{"id","heavy"}}));
+  [manager.previous performClick:nil];assert(managerEvent()==nlohmann::json({{"op","page"},{"value","prev"}}));
+
+  CGFloat lastPageHeight=manager.popover.contentSize.height;
+  NSMutableDictionary* firstPage=[managerState mutableCopy];
+  NSMutableArray* firstItems=[NSMutableArray array];
+  for (int i=0;i<amcontract::manager_page_size;++i) {
+    NSString* label=[NSString stringWithFormat:@"Preset %d",i+1];
+    [firstItems addObject:@{@"id":label,@"label":label,@"active":@(i<9)}];
+  }
+  firstPage[@"items"]=firstItems;firstPage[@"page"]=@"1–10 / 17";firstPage[@"total_count"]=@17;
+  firstPage[@"previous"]=@NO;firstPage[@"next"]=@YES;firstPage[@"notice"]=@"Up to 16 presets can be active.";
+  firstPage[@"active_count"]=@16;
+  value[@"manager"]=firstPage;update(value);
+  assert(!manager.previous.enabled && manager.next.enabled && [manager.page.stringValue isEqual:firstPage[@"page"]]);
+  assert([manager.countLabel.stringValue isEqual:@"Active: 16 / 16"] && [manager.notice.stringValue isEqual:firstPage[@"notice"]]);
+  assert(manager.popover.contentSize.height>lastPageHeight);
+  for (NSButton* row in manager.rows) assert(!row.hidden && NSMaxY(row.frame)<NSMinY(manager.done.frame));
+  assert(![titleColor(manager.rows[1]) isEqual:NSColor.secondaryLabelColor]);
+  NSButton* capped=manager.rows[9];[capped performClick:nil];
+  assert(capped.state==NSControlStateValueOff && !capped.bezelColor && [titleColor(capped) isEqual:NSColor.secondaryLabelColor]);
+  assert([manager.notice.stringValue isEqual:firstPage[@"notice"]] && managerEvent()==nlohmann::json({{"op","toggle"},{"id","Preset 10"}}));
+  [manager.next performClick:nil];assert(managerEvent()==nlohmann::json({{"op","page"},{"value","next"}}));
+
+  managerState[@"open"]=@NO;value[@"manager"]=managerState;update(value);
+  assert(!manager.popover.shown && std::string(AMBarPoll()).empty());
+  managerState[@"open"]=@YES;update(value);
+  assert(manager.popover.shown && manager.popover.contentSize.height==lastPageHeight);
+  [manager.done performClick:nil];assert(!manager.popover.shown && managerEvent()==nlohmann::json({{"op","close"}}));
+  [value removeObjectForKey:@"manager"];update(value);
+  assert(!manager.popover.shown && std::string(AMBarPoll()).empty());
+
   NSView* sound=edit.tabs.tabViewItems[0].view;
   assert(edit.controls[1].superview==sound && edit.controls[2].superview==sound && edit.controls[6].superview==sound);
   assert(NSEqualRects(edit.controls[1].frame,NSMakeRect(14,12,300,26)) && NSEqualRects(edit.controls[2].frame,NSMakeRect(330,12,300,26)));
@@ -283,12 +366,15 @@ int main(){@autoreleasepool {
   assert(nlohmann::json::parse(std::string(AMBarPoll()).substr(7))["value"]=="マイク 🎤");
   [edit.tabs selectTabViewItemAtIndex:0];
   [edit.presets[2] performClick:nil];assert(nlohmann::json::parse(std::string(AMBarPoll()).substr(7))["value"]=="dark");
+  assert(edit.presets[2].state==NSControlStateValueOn && edit.presets[1].state==NSControlStateValueOff && [edit.notice.stringValue isEqual:@"Loading Heavy…"]);
   // A direct preset click commits the old preset's field before selecting the new ID.
   [edit.window makeFirstResponder:edit.numbers[@4]];[(NSTextView*)edit.window.firstResponder setString:@"0.81"];
   [edit.presets[0] performClick:nil];editEvent=nlohmann::json::parse(std::string(AMBarPoll()).substr(7));
   assert(editEvent["id"]=="heavy" && editEvent["key"]=="rate" && editEvent["value"]==.81);
   assert(nlohmann::json::parse(std::string(AMBarPoll()).substr(7))["value"]=="raw");
+  assert(edit.presets[0].state==NSControlStateValueOn && edit.presets[2].state==NSControlStateValueOff && [edit.notice.stringValue isEqual:editorState[@"notice"]]);
   editorState[@"id"]=@"raw";update(value);assert(!edit.controls[0].enabled && !edit.fx.enabled && !edit.controls[5].enabled && !edit.controls[6].enabled && edit.controls[7].enabled);
+  assert(edit.barButtons.enabled);checkManagerClick("raw");
   assert(edit.presets[0].state==NSControlStateValueOn && edit.presets[1].state==NSControlStateValueOff);
   editorState[@"values"][@"metric"]=@"zwicker_p95";update(value);assert(!edit.numbers[@9].enabled && edit.numbers[@10].enabled);
   value[@"paused"]=@YES;update(value);assert(edit.window.visible && !edit.controls[7].enabled);
@@ -301,15 +387,24 @@ int main(){@autoreleasepool {
   [edit.window makeFirstResponder:edit.tabs];assert(nlohmann::json::parse(std::string(AMBarPoll()).substr(7))["value"]==.83);
   NSArray* originalPresets=[editorState[@"presets"] copy];
   NSMutableArray* manyPresets=[originalPresets mutableCopy];
-  while(manyPresets.count<10)[manyPresets addObject:@{@"id":[NSString stringWithFormat:@"preset%lu",(unsigned long)manyPresets.count],@"label":@"長いプリセット名 — Microphone 🎤 ambience"}];
-  editorState[@"presets"]=manyPresets;update(value);
-  assert(edit.presets.count==10 && edit.presets.lastObject.frame.origin.y>0);
-  for(NSButton* b in edit.presets)assert(NSContainsRect(edit.presetStrip.bounds,b.frame) && !b.hidden && [b.toolTip isEqual:b.title]);
-  assert(NSMaxY(edit.presetStrip.frame)<NSMinY(edit.save.frame));
-  [edit.presets[9] performClick:nil];assert(nlohmann::json::parse(std::string(AMBarPoll()).substr(7))["value"]=="preset9");
+  editorState[@"presets"]=manyPresets;
+  for(NSUInteger count : {10u,20u,21u,64u,65u}){
+    while(manyPresets.count<count){
+      NSUInteger i=manyPresets.count;
+      [manyPresets addObject:@{@"id":[NSString stringWithFormat:@"preset%lu",(unsigned long)i],
+        @"label":@"長いプリセット名 — Microphone 🎤 ambience",@"active":@(i%2==0)}];
+    }
+    update(value);
+    assert(edit.presets.count==count && edit.presets.lastObject.frame.origin.y>0);
+    for(NSButton* b in edit.presets)assert(NSContainsRect(edit.presetStrip.bounds,b.frame) && !b.hidden && b.enabled && [b.toolTip isEqual:b.title]);
+    assert(NSMaxY(edit.presetStrip.frame)<NSMinY(edit.save.frame) && NSMinY(edit.barButtons.frame)==NSMinY(edit.fx.frame));
+    assert(edit.actions[0].enabled==(count<=amcontract::max_presets) && edit.actions[1].enabled==(count<=amcontract::max_presets));
+    [edit.presets.lastObject performClick:nil];
+    assert(nlohmann::json::parse(std::string(AMBarPoll()).substr(7))["value"]=="preset"+std::to_string(count-1));
+  }
   editorState[@"presets"]=@[originalPresets[0],originalPresets[3],originalPresets[1]];update(value);
   [edit.presets[1] performClick:nil];assert(nlohmann::json::parse(std::string(AMBarPoll()).substr(7))["value"]=="reverse");
-  assert(edit.presets.count==3 && edit.presets[2].state==NSControlStateValueOn);
+  assert(edit.presets.count==3 && edit.presets[1].state==NSControlStateValueOn && edit.presets[2].state==NSControlStateValueOff);
   [edit.window setContentSize:NSMakeSize(700,450)];
   NSScrollView* editorScroll=(NSScrollView*)edit.window.contentView;
   assert([editorScroll isKindOfClass:NSScrollView.class] && editorScroll.documentView.frame.size.height==700+edit.presetOffset && editorScroll.hasVerticalScroller);
